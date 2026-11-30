@@ -38,6 +38,9 @@ unavailable, unless an explicit safe non-UI policy authorizes it. Do not use
   forward unowned input, and compose with prior editor factories.
 - When a `custom()` component waits for an answer, pass
   `blocked: { kind, message }`. Pi then reports the blocked program status.
+- `select()` and `input()` report `"question"`; `confirm()` reports
+  `"permission"`. Pass `blockedKind` only when the dialog asks for something
+  else, for example a select that approves an action.
 - Clear timers and UI state on completion/shutdown. Keep business logic separate
   so non-interactive modes remain functional.
 - Test the affected mode: RPC startup does not verify TUI layout, keyboard input,

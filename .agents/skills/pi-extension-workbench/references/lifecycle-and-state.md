@@ -18,6 +18,7 @@ Example paths below are relative to `examples/extensions/`.
 | Customize or trigger compaction | `session_before_compact`, `ctx.compact()` | `custom-compaction.ts`, `trigger-compact.ts` |
 | Compute runtime resource paths / gate project startup | `resources_discover`, `project_trust` | `dynamic-resources/index.ts`, `project-trust.ts` |
 | Observe raw provider streams | `provider_stream_event` | `debug-provider.ts` |
+| Read provider response status / `retry-after` | `after_provider_response` | Installed `Events` section |
 
 ## Pitfalls
 

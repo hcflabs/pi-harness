@@ -37,6 +37,10 @@ Example paths below are relative to `examples/extensions/`.
   128 plus the signal number. `maxBuffer` limits stdout and stderr together.
   Shared in-memory mutation may need sequential execution; file
   read-modify-write needs `withFileMutationQueue()` around the entire operation.
+- Truncated bash output that could not be saved to a temp file reports
+  `full_output_error` in `structuredContent` and `fullOutputError` in
+  `details`, `BashResult`, and `BashExecutionMessage`. Read it instead of
+  assuming a saved file.
 - Use `StringEnum` from `@earendil-works/pi-ai`, not literal unions for Google
   compatibility. Name the tool in each `promptGuidelines` bullet. `StringEnum`
   returns a pi-schema type, so TypeBox `Static` cannot infer it. When you need
