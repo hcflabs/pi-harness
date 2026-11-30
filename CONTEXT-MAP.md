@@ -15,6 +15,7 @@ Each context defines package-specific language and its boundary. Contexts are ad
 | `pi-deps` | [Pi Deps](extensions/pi-deps/CONTEXT.md) | Repository opt-in and dependency preparation for new worktrees |
 | `pi-footer` | [Pi Footer](extensions/pi-footer/CONTEXT.md) | Checkout identity, usage, work time, status, and opening the current directory |
 | `pi-goal` | [Pi Goal](extensions/pi-goal/CONTEXT.md) | Branch-derived Goals, Evidence-based completion, Continuation limits, and Budget |
+| `pi-hashline` | [Pi Hashline](extensions/pi-hashline/CONTEXT.md) | Anchors, served rows, stale-anchor refusal, and undo records |
 | `pi-herdr` | [Pi Herdr](packages/pi-herdr/CONTEXT.md) | Herdr panes, Pi-agent launches, and shell readiness |
 | `pi-herdr-tools` | [Pi Herdr Tools](extensions/pi-herdr-tools/CONTEXT.md) | Conversation clones, handoffs, side questions, titles, and worktree completion |
 | `pi-memory` | [Pi Memory](extensions/pi-memory/CONTEXT.md) | Durable cross-session facts, candidate review, and approved rule promotion |
@@ -50,3 +51,4 @@ Scope boundaries also matter:
 - `pi-herdr-tools` manages human-directed conversations and worktree completion; `pi-subagent` owns checked delegation and integration. A side-thread merge is text delivery, not a Git merge. See [ADR 019](docs/adr/019-pi-subagent-orchestration.md) and [ADR 021](docs/adr/021-herdr-workflow-consolidation.md).
 - `pi-deps` prepares dependencies when Git creates an opted-in worktree; `pi-codegraph` prepares indexes when Pi starts. One does not prove the other is ready. See [dependency preparation](extensions/pi-deps/README.md#flow) and [index setup](extensions/pi-codegraph/README.md#flow).
 - `pi-auto-compact` reduces active model context; `pi-prompt-creator` analyzes effective retained context; `pi-undo` rewinds a conversation branch. None of these operations restores filesystem changes. A `pi-undo` rewind also removes `pi-goal` records after the rewind point, because `pi-goal` reads its Goal from the branch.
+- `pi-hashline` replaces Pi's `read` tool and turns off the built-in `edit` tool while it is enabled. Other packages that parse read output must accept anchor rows. See [ADR 024](docs/adr/024-pi-hashline-anchor-edits.md).
