@@ -29,6 +29,7 @@
       "./extensions/pi-memory/extensions/memory.ts",
       "./extensions/pi-undo/extensions/undo.ts",
       "./extensions/pi-goal/extensions/goal.ts",
+      "./extensions/pi-hashline/extensions/hashline.ts",
       "./extensions/pi-advisor/extensions/advisor.ts"
     ]
   },

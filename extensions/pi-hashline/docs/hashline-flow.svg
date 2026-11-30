@@ -1,0 +1,75 @@
+<svg width="1280" height="720" viewBox="0 0 1280 720" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="hashline-flow-title hashline-flow-desc">
+  <title id="hashline-flow-title">Anchored read, edit, and stale-anchor refusal</title>
+  <desc id="hashline-flow-desc">Read serves every line as an anchor│content row. The model selects anchors and calls replace or insert. The tool checks the anchors against the session state. A live range is written and returns a post-edit diff with fresh anchors. A stale anchor is refused with the current anchored rows, so the retry needs no separate read.</desc>
+  <defs>
+    <style>@import url('https://fonts.googleapis.com/css2?family=Instrument+Serif&amp;family=Geist:wght@400;500;600&amp;family=Geist+Mono:wght@400;500&amp;display=swap');
+      .title { fill: #101828; font: 400 28px 'Instrument Serif', Georgia, serif; }
+      .intro { fill: #4c5665; font: 400 12px 'Geist', sans-serif; }
+      .label { fill: #4c5665; font: 500 8px 'Geist Mono', monospace; letter-spacing: .14em; }
+      .name { fill: #101828; font: 600 12px 'Geist', sans-serif; text-anchor: middle; }
+      .detail { fill: #4c5665; font: 400 9px 'Geist Mono', monospace; text-anchor: middle; }
+      .note { fill: #4c5665; font: 400 10px 'Geist', sans-serif; }
+      .branch { fill: #4c5665; font: 500 8px 'Geist Mono', monospace; letter-spacing: .06em; }
+      .node { fill: #ffffff; stroke: #101828; stroke-width: 1; }
+      .focus { fill: #e3e9f8; stroke: #1d4ed8; stroke-width: 1.2; }
+      .path { fill: none; stroke: #4c5665; stroke-width: 1.2; marker-end: url(#hashline-arrow); }
+      .primary { fill: none; stroke: #1d4ed8; stroke-width: 1.4; marker-end: url(#hashline-arrow-accent); }
+      .refusal { fill: none; stroke: #4c5665; stroke-width: 1.2; stroke-dasharray: 5 4; marker-end: url(#hashline-arrow); }
+    </style>
+    <marker id="hashline-arrow" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0,8 3,0 6" fill="#4c5665"/></marker>
+    <marker id="hashline-arrow-accent" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0,8 3,0 6" fill="#1d4ed8"/></marker>
+  </defs>
+
+  <rect width="1280" height="720" fill="#f0eee9"/>
+  <text class="label" x="48" y="60">PI-HASHLINE  /  ANCHORED FILE EDITING</text>
+  <text class="title" x="48" y="96">Anchors address lines, not positions.</text>
+  <text class="intro" x="48" y="120">Read serves anchors. An edit resolves them against the served state. A stale anchor is refused with current rows.</text>
+  <line x1="48" y1="140" x2="1232" y2="140" stroke="#101828" stroke-opacity=".14"/>
+  <text class="label" x="64" y="184">ANCHORED EDIT PATH</text>
+
+  <path class="primary" d="M232 260 H288"/>
+  <path class="primary" d="M456 260 H512"/>
+  <path class="primary" d="M680 260 H736"/>
+  <path class="primary" d="M904 260 H960"/>
+  <path class="refusal" d="M820 300 V420"/>
+  <path class="refusal" d="M736 460 H596 V300"/>
+  <rect x="808" y="352" width="40" height="14" rx="2" fill="#f0eee9"/><text class="branch" x="812" y="362">STALE</text>
+  <rect x="628" y="442" width="88" height="14" rx="2" fill="#f0eee9"/><text class="branch" x="632" y="452">CURRENT ROWS</text>
+
+  <rect x="64" y="220" width="168" height="80" rx="8" class="focus"/>
+  <text class="name" x="148" y="248">read</text>
+  <text class="detail" x="148" y="266">anchor│content rows</text>
+  <text class="detail" x="148" y="282">served for this session</text>
+
+  <rect x="288" y="220" width="168" height="80" rx="8" class="node"/>
+  <text class="name" x="372" y="248">Model selects anchors</text>
+  <text class="detail" x="372" y="266">remove_from / remove_to</text>
+  <text class="detail" x="372" y="282">or anchor / direction</text>
+
+  <rect x="512" y="220" width="168" height="80" rx="8" class="node"/>
+  <text class="name" x="596" y="248">replace / insert</text>
+  <text class="detail" x="596" y="266">no line numbers</text>
+  <text class="detail" x="596" y="282">no fuzzy matching</text>
+
+  <rect x="736" y="220" width="168" height="80" rx="8" class="node"/>
+  <text class="name" x="820" y="248">Check session state</text>
+  <text class="detail" x="820" y="266">anchor ownership</text>
+  <text class="detail" x="820" y="282">served range matches disk</text>
+
+  <rect x="960" y="220" width="168" height="80" rx="8" class="focus"/>
+  <text class="name" x="1044" y="248">Write + post-edit diff</text>
+  <text class="detail" x="1044" y="266">fresh anchors for changed lines</text>
+  <text class="detail" x="1044" y="282">untouched lines keep anchors</text>
+
+  <rect x="736" y="420" width="168" height="80" rx="8" class="node"/>
+  <text class="name" x="820" y="448">Stale anchor refused</text>
+  <text class="detail" x="820" y="466">E_RANGE_STALE / E_STALE_ANCHOR</text>
+  <text class="detail" x="820" y="482">current rows are served</text>
+
+  <line x1="48" y1="600" x2="1232" y2="600" stroke="#101828" stroke-opacity=".14"/>
+  <rect x="48" y="628" width="12" height="12" rx="2" fill="#e3e9f8" stroke="#1d4ed8"/>
+  <text class="note" x="72" y="639">Anchored path</text>
+  <line x1="248" y1="634" x2="288" y2="634" stroke="#4c5665" stroke-width="1.2" stroke-dasharray="5 4"/>
+  <text class="note" x="300" y="639">Refusal path</text>
+  <text class="note" x="448" y="639">An edit lands on one line or is refused; nothing is guessed.</text>
+</svg>

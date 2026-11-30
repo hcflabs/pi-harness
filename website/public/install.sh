@@ -25,6 +25,7 @@ EXTENSIONS='
 @hcflabs/pi-deps
 @hcflabs/pi-footer
 @hcflabs/pi-goal
+@hcflabs/pi-hashline
 @hcflabs/pi-herdr-tools
 @hcflabs/pi-memory
 @hcflabs/pi-notes
