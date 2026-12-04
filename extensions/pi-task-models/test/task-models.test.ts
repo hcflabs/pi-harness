@@ -7,6 +7,7 @@ import { lock } from "proper-lockfile";
 import { initTheme } from "@earendil-works/pi-coding-agent";
 import { visibleWidth } from "@earendil-works/pi-tui";
 import {
+	appendTaskUsage,
 	availableTaskModels,
 	executeTaskRoutes,
 	loadTaskModelsConfig,
@@ -1457,4 +1458,26 @@ test("a Task Profile Model skips a Task Route that names another virtual model",
 	} finally {
 		rmSync(dir, { recursive: true, force: true });
 	}
+});
+
+test("appendTaskUsage records spent usage under the task ID and ignores empty or malformed usage and stale runtimes", () => {
+	const usage = (totalTokens: number, total: number) => ({
+		input: totalTokens, output: 0, cacheRead: 0, cacheWrite: 0, totalTokens,
+		cost: { input: total, output: 0, cacheRead: 0, cacheWrite: 0, total },
+	});
+	const records: unknown[] = [];
+	const pi = { appendUsage: (record: unknown) => { records.push(record); } };
+	const task = { id: "consumer/task" };
+	appendTaskUsage(pi, task, { provider: "openai", model: "gpt", responseModel: "gpt-2026", usage: usage(12, 0.01) });
+	appendTaskUsage(pi, task, { provider: "openai", model: "gpt", usage: usage(5, 0) });
+	appendTaskUsage(pi, task, { provider: "openai", model: "gpt", usage: usage(0, 0) });
+	appendTaskUsage(pi, task, { provider: "openai", model: "gpt", usage: usage(3, Number.NaN) });
+	appendTaskUsage(pi, task, { provider: "openai", model: "gpt", usage: usage(-1, 0.1) });
+	assert.deepEqual(records, [
+		{ kind: "consumer/task", provider: "openai", model: "gpt-2026", usage: usage(12, 0.01) },
+		{ kind: "consumer/task", provider: "openai", model: "gpt", usage: usage(5, 0) },
+	]);
+	assert.doesNotThrow(() => appendTaskUsage({ appendUsage: () => { throw new Error("stale"); } }, task, {
+		provider: "openai", model: "gpt", usage: usage(1, 0),
+	}));
 });

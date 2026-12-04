@@ -69,6 +69,7 @@ function harness(options: { hasUI?: boolean; available?: unknown[]; fallback?: b
 		events: { on: () => () => {}, emit() {} },
 		registerCommand(_name: string, registered: { handler: typeof command }) { command = registered.handler; },
 		appendEntry: (customType: string, data: unknown) => manager.appendCustomEntry(customType, data),
+		appendUsage: (record: { kind: string; provider: string; model: string; usage: never; note?: string }) => manager.appendUsage(record.kind, record.provider, record.model, record.usage, record.note),
 		sendMessage(message: (typeof sent)[number]["message"], sendOptions: { triggerTurn?: boolean }) {
 			sent.push({ message, options: sendOptions });
 			if (sendOptions.triggerTurn && state.idle) void customRun(message.customType, message.content, message.display);
@@ -275,6 +276,17 @@ test("a cache warm during the review keeps the reply", async () => {
 	pending.resolve(BLOCKER);
 	await flush();
 	assert.equal(h.sent.length, 1);
+});
+
+test("a review records its model usage in the session and still delivers the reply", async () => {
+	const h = await enabled();
+	const usage = { input: 40, output: 10, cacheRead: 0, cacheWrite: 0, totalTokens: 50, cost: { input: 0.02, output: 0.01, cacheRead: 0, cacheWrite: 0, total: 0.03 } };
+	h.replies.push(async () => ({ stopReason: "stop", content: [{ type: "text", text: BLOCKER }], provider: "openai", model: "advisor-model", usage } as Response));
+	await h.settle();
+	const recorded = h.manager.getBranch().flatMap((entry) => entry.type === "usage"
+		? [{ kind: entry.kind, provider: entry.provider, model: entry.model, usage: entry.usage }] : []);
+	assert.deepEqual(recorded, [{ kind: "pi-advisor/review", provider: "openai", model: "advisor-model", usage }]);
+	assert.equal(h.sent.length, 1, "the usage entry does not count as a conversation change");
 });
 
 test("a cancelled review is silent; a timeout or model error warns and does not start a turn", async () => {

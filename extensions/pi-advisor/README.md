@@ -42,6 +42,8 @@ The record contains:
 - Cost in USD, summed across failed and successful routes with known, finite, non-negative response costs. The status omits cost when none is known.
 - Verdict: `pass`, `nit`, `concern`, `blocker`, `malformed`, `failed`, `aborted`, or `discarded`. An active review shows `reviewing`.
 
+Each review route response also adds its token and cost usage to the session as a `usage` entry with kind `pi-advisor/review`. The Pi footer and `/session` count it.
+
 The verdict uses the strongest Grade in the delivered Notes. A held Blocker remains `blocker`. The status also shows the session's malformed response count.
 
 The command shows no user prompt, Review text, Notes, or error message text. Without UI, stdout contains the status.

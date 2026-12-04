@@ -1,6 +1,6 @@
 import type { ExtensionAPI, ExtensionContext, SessionEntry } from "@earendil-works/pi-coding-agent";
 import {
-	executeTaskRoutes, registerModelTask, registerTaskModelsConfigReporting, resolveConfiguredTaskRoutes,
+	appendTaskUsage, executeTaskRoutes, registerModelTask, registerTaskModelsConfigReporting, resolveConfiguredTaskRoutes,
 	type ModelTask, type ResolvedTaskRoute, type TaskRouteAttempt,
 } from "@hcflabs/pi-task-models";
 
@@ -139,6 +139,7 @@ export default function advisorExtension(pi: ExtensionAPI): void {
 			maxRetries: 0,
 			...(route.thinkingLevel === "off" ? {} : { reasoning: route.thinkingLevel }),
 		}).result();
+		appendTaskUsage(pi, REVIEW_TASK, response);
 		const cost = response.usage?.cost?.total;
 		if (typeof cost === "number" && Number.isFinite(cost) && cost >= 0) record.costUsd = (record.costUsd ?? 0) + cost;
 		if (response.stopReason !== "stop") throw new Error(response.errorMessage || `the model stopped with ${response.stopReason}.`);

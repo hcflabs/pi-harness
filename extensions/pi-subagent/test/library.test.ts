@@ -622,6 +622,12 @@ test("Role MCP allowlists load the native MCP extension with direct exposure onl
 		await writeFile(mcpPath, JSON.stringify({ mcpServers: { docs: config } }));
 		assert.deepEqual(loadRoleMcpConfig(agentDir, ["docs"]).servers[0]!.config, { ...config, exposure: "direct" });
 	}
+	// Pi 1.8 `protocol` passes through to the native transport for stdio and http servers.
+	const stateless = { url: "https://docs.test/mcp", protocol: "2026-07-28" };
+	const statelessStdio = { command: "docs-server", protocol: "2026-07-28" };
+	await writeFile(mcpPath, JSON.stringify({ mcpServers: { stateless, statelessStdio } }));
+	assert.deepEqual(loadRoleMcpConfig(agentDir, ["stateless", "statelessStdio"]).servers.map((server) => server.config),
+		[{ ...stateless, exposure: "direct" }, { ...statelessStdio, exposure: "direct" }]);
 	await writeFile(mcpPath, JSON.stringify({ mcpServers: { secure, loopback, oauth, "dev-docs": secure, dev_docs: secure, "dev docs": secure } }));
 	assert.deepEqual(
 		loadRoleMcpConfig(agentDir, ["secure", "loopback", "oauth"]).servers.map((server) => server.config),

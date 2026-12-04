@@ -38,7 +38,9 @@ check its lockfile, scripts, and documented support policy.
 
 Do not build a custom MCP client or provider for ordinary server registration,
 model selection, or model routing. MCP registrations are session/runtime-local;
-register again on load and honor configured server overrides. Pass cancellation
+register again on load and honor configured server overrides. Code that
+validates or copies `mcp.json` entries must keep unknown fields, such as
+`protocol` (Pi 1.8). Pi publishes `https://pi.dev/schemas/mcp.schema.json`. Pass cancellation
 to network I/O. Never log credentials, auth headers, or provider secrets.
 Extensions execute with user permissions: preserve project trust checks and
 validate external configuration, paths, and payloads at their boundary.
