@@ -1,6 +1,6 @@
 {
   "name": "@hcflabs/pi-advisor",
-  "version": "0.4.0",
+  "version": "0.5.0",
   "description": "Opt-in second-model review of each Pi agent run after it settles, with graded notes and one blocker follow-up.",
   "keywords": [
     "pi-package",
@@ -25,10 +25,10 @@
     "pack:check": "npm pack --dry-run"
   },
   "peerDependencies": {
-    "@earendil-works/pi-coding-agent": "^1.7.0"
+    "@earendil-works/pi-coding-agent": "^1.8.0"
   },
   "dependencies": {
-    "@hcflabs/pi-task-models": "^9.2.0"
+    "@hcflabs/pi-task-models": "^9.6.0"
   },
   "repository": {
     "type": "git",
@@ -47,6 +47,6 @@
     ]
   },
   "devDependencies": {
-    "@earendil-works/pi-coding-agent": "1.7.0"
+    "@earendil-works/pi-coding-agent": "1.8.0"
   }
 }

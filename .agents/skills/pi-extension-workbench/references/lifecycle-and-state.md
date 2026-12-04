@@ -16,6 +16,7 @@ Example paths below are relative to `examples/extensions/`.
 | Intercept tools or shell | `tool_call`, `tool_result`, `user_bash` | `permission-gate.ts`, `interactive-shell.ts` |
 | Transform input | `input` | `input-transform-streaming.ts` |
 | Customize or trigger compaction | `session_before_compact`, `ctx.compact()` | `custom-compaction.ts`, `trigger-compact.ts` |
+| Customize `/tree` branch summaries | `session_before_tree` | `docs/compaction.md` |
 | Compute runtime resource paths / gate project startup | `resources_discover`, `project_trust` | `dynamic-resources/index.ts`, `project-trust.ts` |
 | Observe raw provider streams | `provider_stream_event` | `debug-provider.ts` |
 | Read provider response status / `retry-after` | `after_provider_response` | Installed `Events` section |
@@ -36,6 +37,13 @@ Example paths below are relative to `examples/extensions/`.
   change cache behavior. `context` excludes system/tool messages;
   `context_with_system` owns the full request transcript and must preserve a
   leading system message. Do not accidentally mutate stored history.
+- Since Pi 1.8, `session_before_tree` `preparation.entriesToSummarize` includes
+  the selected user or custom message, and `preparation.commonAncestorId` is its
+  parent. Do not add that message again.
+- `SessionManager.open(path)` without `sessionDir` creates `/new`, `/fork`, and
+  `/clone` sessions in the default folder of the session's cwd (Pi 1.8). Pass
+  `sessionDir` to keep them beside the opened file. Use
+  `getCustomSessionDir()` to read a custom session directory.
 - `before_agent_start` also fires for `sendMessage(..., { triggerTurn: true })`
   runs. Check `event.messageType === "user"` before reading `prompt` or
   `images`; `"custom"` runs carry `message` instead.

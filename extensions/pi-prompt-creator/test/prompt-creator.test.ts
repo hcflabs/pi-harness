@@ -11,10 +11,11 @@ import {
 	type SlashCommandInfo,
 } from "@earendil-works/pi-coding-agent";
 import { extensionConfigDir, extensionConfigPath } from "@hcflabs/pi-config-store";
-import type {
-	EphemeralSubagentExecutor,
-	EphemeralSubagentResult,
-	EphemeralSubagentRunInput,
+import {
+	EphemeralSubagentError,
+	type EphemeralSubagentExecutor,
+	type EphemeralSubagentResult,
+	type EphemeralSubagentRunInput,
 } from "@hcflabs/pi-subagent";
 import promptCreatorExtension, { parseDraftOutput } from "../extensions/prompt-creator.ts";
 
@@ -102,9 +103,11 @@ function harness(options: {
 	let mode: ExtensionContext["mode"] = "tui";
 	let idle = true;
 	let reloads = 0;
+	const usageRecords: Array<{ kind: string; provider: string; model: string; usage: unknown }> = [];
 
 	const api = {
 		events: { on: () => () => {}, emit() {} },
+		appendUsage: ({ kind, provider, model, usage }: (typeof usageRecords)[number]) => { usageRecords.push({ kind, provider, model, usage }); },
 		on(event: string, handler: Handler) { handlers.set(event, handler); },
 		registerCommand(name: string, command: { handler: Command }) { registeredCommands.set(name, command.handler); },
 		getCommands: () => options.commands ?? [],
@@ -150,6 +153,7 @@ function harness(options: {
 		widgets,
 		notifications,
 		sentMessages,
+		usageRecords,
 		setMode(value: ExtensionContext["mode"]) { mode = value; },
 		setIdle(value: boolean) { idle = value; },
 		get reloads() { return reloads; },
@@ -403,6 +407,32 @@ test("analysis excludes incomplete assistant replies from the child payload", as
 			{ role: "user", text: "Request after interruption" },
 			{ role: "assistant", text: "Completed reply" },
 		]);
+	});
+});
+
+test("the drafting child's usage joins the session usage, also when the child fails", async () => {
+	await withAgentDir(async (agentDir) => {
+		const usage = { input: 30, output: 20, cacheRead: 0, cacheWrite: 0, totalTokens: 50,
+			cost: { input: 0.01, output: 0.02, cacheRead: 0, cacheWrite: 0, total: 0.03 } };
+		const child = controlledExecutor();
+		const app = harness({
+			agentDir,
+			executor: child.executor,
+			branch: [{ type: "message", message: { role: "user", content: "Make this workflow reusable." } }],
+		});
+		await app.handlers.get("session_start")!({ type: "session_start" }, app.ctx);
+		await app.registeredCommands.get("promptor")!("", app.ctx);
+		await eventually(() => child.runs.length === 1);
+		child.runs[0]!.resolve({ ...success('{"candidate":{"name":"draft-one","markdown":"# Draft"}}'), usage });
+		await eventually(() => app.sentMessages.length === 1);
+		const record = { kind: "pi-prompt-creator/draft", provider: model.provider, model: model.id, usage };
+		assert.deepEqual(app.usageRecords, [record]);
+
+		await app.registeredCommands.get("promptor")!("", app.ctx);
+		await eventually(() => child.runs.length === 2);
+		child.runs[1]!.reject(new EphemeralSubagentError("timeout", "Timed out.", undefined, usage));
+		await eventually(() => app.usageRecords.length === 2);
+		assert.deepEqual(app.usageRecords, [record, record]);
 	});
 });
 

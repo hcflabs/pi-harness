@@ -32,9 +32,17 @@ Example paths below are relative to `examples/extensions/`.
 - Nested calls use normal validation/interception but do not add transcript
   entries. Surface needed results in the parent result. Pi aggregates nested
   tool usage; do not count it twice. Report usage for the tool's own model calls.
+- Record model calls that no session message carries, such as `streamSimple()`
+  side calls or a child Pi's usage, with `pi.appendUsage()` (Pi 1.8). The footer
+  and `/session` count each `usage` entry; do not also put that usage on a tool
+  result. The entry moves the session leaf: skip trailing `usage` entries when
+  you compare leaves. After session replacement the call throws.
 - Honor cancellation. Use `pi.exec(command, args, { signal })` rather than shell
   assembly. Check `code`, `killed`, and `truncated`. After a signal, `code` is
   128 plus the signal number. `maxBuffer` limits stdout and stderr together.
+  To spawn the user's shell from `getShellConfig()`, honor `commandTransport`:
+  with `"env"` (Git Bash on Windows, Pi 1.8), put the command in the variable
+  that `SHELL_COMMAND_ENV_VAR` names, not after `args`.
   Shared in-memory mutation may need sequential execution; file
   read-modify-write needs `withFileMutationQueue()` around the entire operation.
 - Truncated bash output that could not be saved to a temp file reports
@@ -84,6 +92,7 @@ restrictions.
 | Actual user turn | `sendUserMessage` | `send-user-message.ts` |
 | Stored model-context message | `sendMessage` | `message-renderer.ts` |
 | Durable non-model data | `appendEntry` | `entry-renderer.ts` |
+| Out-of-session model usage | `appendUsage` | `docs/extensions.md`: pi.appendUsage |
 | In-process signal, without persistence/replay | Namespaced `pi.events`; Pi reports a throwing handler as an extension error | `event-bus.ts` |
 
 Validate command arguments; choose message delivery and `triggerTurn`

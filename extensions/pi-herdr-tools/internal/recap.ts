@@ -1,6 +1,6 @@
 import { buildSessionContext, type ExtensionAPI, type ExtensionContext, type Theme } from "@earendil-works/pi-coding-agent";
 import { truncateToWidth, wrapTextWithAnsi } from "@earendil-works/pi-tui";
-import { executeTaskRoutes, registerModelTask, registerTaskModelsConfigReporting, type ModelTask } from "@hcflabs/pi-task-models";
+import { appendTaskUsage, executeTaskRoutes, registerModelTask, registerTaskModelsConfigReporting, type ModelTask } from "@hcflabs/pi-task-models";
 import { buildMergeTranscript, tailBytes } from "./merge.ts";
 import { configuredTaskRoutes } from "./task-models.ts";
 
@@ -36,7 +36,7 @@ function headBytes(text: string, maxBytes: number): string {
 	return bytes.length <= maxBytes ? text : bytes.subarray(0, maxBytes).toString("utf8").replace(/\uFFFD+$/, "");
 }
 
-async function generateRecap(prompt: string, ctx: ExtensionContext, signal: AbortSignal, reportTaskModels: (ctx: ExtensionContext) => void): Promise<string> {
+async function generateRecap(pi: Pick<ExtensionAPI, "appendUsage">, prompt: string, ctx: ExtensionContext, signal: AbortSignal, reportTaskModels: (ctx: ExtensionContext) => void): Promise<string> {
 	return executeTaskRoutes(
 		configuredTaskRoutes(ctx, RECAP_TASK, "Recap", reportTaskModels),
 		async (route) => {
@@ -50,6 +50,7 @@ async function generateRecap(prompt: string, ctx: ExtensionContext, signal: Abor
 					maxRetries: 0,
 					...(route.thinkingLevel === "off" ? {} : { reasoning: route.thinkingLevel }),
 				}).result();
+				appendTaskUsage(pi, RECAP_TASK, response);
 			} catch (error) {
 				if (signal.aborted) throw error;
 				throw new RecapModelError(error instanceof Error ? error.message : "Recap task model failed.");
@@ -110,7 +111,7 @@ export default function idleRecapExtension(pi: ExtensionAPI): void {
 		const controller = new AbortController();
 		active = controller;
 		try {
-			const text = await generateRecap(prompt, ctx, controller.signal, reportTaskModels);
+			const text = await generateRecap(pi, prompt, ctx, controller.signal, reportTaskModels);
 			if (active !== controller || !idle(ctx) || conversationLeaf(ctx.sessionManager) !== leaf) return;
 			recappedLeaf = leaf;
 			if (ctx.mode === "tui") {

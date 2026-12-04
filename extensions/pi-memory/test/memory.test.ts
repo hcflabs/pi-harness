@@ -87,6 +87,7 @@ type ReviewReply = string | ((call: ReviewCall) => string | Promise<string>);
 
 type ReviewFixture = {
 	agentDir: string;
+	usageRecords: Array<{ kind: string; provider: string; model: string }>;
 	memoryDir: string;
 	tool: CapturedTool;
 	ctx: ExtensionContext;
@@ -169,7 +170,9 @@ async function withReviewFixture(
 		const handlers = new Map<string, Handler>();
 		const commands = new Map<string, CapturedCommand>();
 		let tool: CapturedTool | undefined;
+		const usageRecords: ReviewFixture["usageRecords"] = [];
 		memoryExtension({
+			appendUsage: ({ kind, provider, model }: ReviewFixture["usageRecords"][number]) => { usageRecords.push({ kind, provider, model }); },
 			on(event: string, handler: Handler) { handlers.set(event, handler); },
 			registerCommand(name: string, command: CapturedCommand) { commands.set(name, command); },
 			registerTool(value: CapturedTool) { tool = value; },
@@ -200,6 +203,9 @@ async function withReviewFixture(
 						const reply = options.responses?.[nextReply++] ?? JSON.stringify({ verdict: "distinct", explanation: "Distinct durable fact." });
 						return {
 							stopReason: "stop",
+							provider: model.provider,
+							model: model.id,
+							usage: { input: 9, output: 1, cacheRead: 0, cacheWrite: 0, totalTokens: 10, cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 } },
 							content: [{ type: "text", text: typeof reply === "function" ? await reply(call) : reply }],
 						};
 					},
@@ -232,7 +238,7 @@ async function withReviewFixture(
 				}),
 			},
 		} as unknown as ExtensionContext;
-		await run({ agentDir, memoryDir, tool, ctx, calls, commands, notifications, settled: handlers.get("agent_settled")!, modelSelect: handlers.get("model_select")!, handlers, questions, selections, widgets });
+		await run({ agentDir, usageRecords, memoryDir, tool, ctx, calls, commands, notifications, settled: handlers.get("agent_settled")!, modelSelect: handlers.get("model_select")!, handlers, questions, selections, widgets });
 	} finally {
 		widget?.dispose?.();
 		if (previousAgentDir === undefined) delete process.env.PI_CODING_AGENT_DIR;
@@ -249,9 +255,13 @@ test("/remember prepares a bounded proposal and saves through reviewed memory", 
 			JSON.stringify({ verdict: "distinct", explanation: "New preference." }),
 			JSON.stringify({ skip: "Project-specific detail." }),
 		],
-	}, async ({ memoryDir, commands, ctx, calls, notifications }) => {
+	}, async ({ memoryDir, commands, ctx, calls, notifications, usageRecords }) => {
 		const remember = commands.get("remember")!;
 		await remember.handler("  prefers concise replies  ", ctx);
+		assert.deepEqual(usageRecords, [
+			{ kind: "pi-memory/prepareCandidate", provider: "review-primary", model: "primary" },
+			{ kind: "pi-memory/reviewCandidate", provider: "review-primary", model: "primary" },
+		], "each task model call adds its usage to the session");
 		assert.equal(await readFile(join(memoryDir, "USER.md"), "utf8"), "prefers concise replies");
 		assert.deepEqual(JSON.parse(calls[0]!.context.messages[0]!.content), {
 			candidate: "prefers concise replies", entries: { memory: ["existing fact"], user: [] },

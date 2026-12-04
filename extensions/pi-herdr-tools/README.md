@@ -52,6 +52,8 @@ Run `/clone-tab`; the original session stays active. Commands and prompts are fo
 | `pi-herdr-btw/btw` | model task | Side-thread model profile. |
 | Dialog blocked status | ui | Show `Input required` in Herdr during interactive TUI dialogs. |
 
+Each rename and recap model response adds its usage to the session as a `usage` entry. The entry kind is the task ID. The Pi footer and `/session` count it.
+
 ### Clones
 
 Both commands require `HERDR_ENV=1` and `HERDR_PANE_ID`. Pane, session-path, and leaf validation precedes target creation. Clones contain the root-to-current-leaf path, excluding sibling branches and still-streaming assistant output. Unsaved sessions use live state.

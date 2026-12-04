@@ -150,6 +150,7 @@ Applying a preset can create missing active config. Config problems require conf
 | `resolveConfiguredTaskRoute(ctx, task, agentDir?, thinking?)` | function | Resolves the first usable task route. |
 | `resolveConfiguredTaskRoutes(ctx, task, agentDir?, thinking?)` | function | Resolves configured task route candidates. |
 | `executeTaskRoutes(routes, attempt, { shouldFallback, signal?, onAttempt? })` | function | Tries resolved routes in order. Returns first success and can report each executed route. |
+| `appendTaskUsage(pi, task, response)` | function | Records the usage of a task model response with `pi.appendUsage()`. The footer and `/session` count it. |
 | `orderedProfileRoutes(profile)` | function | Returns primary, then optional fallback. |
 | `createTaskModelsExtension(pi, options?)` (also default export) | function | Registers `/task-models`, missing-config warnings, issue reporting, and the Task Profile Models. |
 | `createTaskProfileModelsExtension(pi, options?)` | function | Registers only the Task Profile Models. `extensions/task-profile-models.ts` exports it as default. |

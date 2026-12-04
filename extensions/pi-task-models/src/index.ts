@@ -1,7 +1,7 @@
 import { fileURLToPath } from "node:url";
 import { isDeepStrictEqual } from "node:util";
 import { Container, Key, matchesKey, SelectList, Text, truncateToWidth } from "@earendil-works/pi-tui";
-import { getSupportedThinkingLevels } from "@earendil-works/pi-ai";
+import { getSupportedThinkingLevels, type AssistantMessage } from "@earendil-works/pi-ai";
 import {
 	getAgentDir,
 	getSelectListTheme,
@@ -475,6 +475,27 @@ export async function executeTaskRoutes<T>(
 		}
 	}
 	throw new Error("Task route list must not be empty.");
+}
+
+/**
+ * Records the usage of one task model response in the session with `pi.appendUsage()`, so the
+ * footer and `/session` count it. The entry kind is the task ID. A response without tokens or cost,
+ * or with malformed usage, adds no entry. After session replacement the runtime is stale and the
+ * entry is dropped.
+ */
+export function appendTaskUsage(
+	pi: Pick<ExtensionAPI, "appendUsage">,
+	task: Pick<ModelTask, "id">,
+	response: Pick<AssistantMessage, "provider" | "model" | "responseModel" | "usage">,
+): void {
+	const { usage } = response;
+	const counted = (value: unknown) => typeof value === "number" && Number.isFinite(value) && value >= 0;
+	if (!usage || !counted(usage.totalTokens) || !counted(usage.cost?.total) || (!usage.totalTokens && !usage.cost.total)) return;
+	try {
+		pi.appendUsage({ kind: task.id, provider: response.provider, model: response.responseModel ?? response.model, usage });
+	} catch {
+		// A stale runtime after session replacement has no session to record into.
+	}
 }
 
 export function orderedProfileRoutes(profile: TaskModelProfile): TaskModelRoute[] {

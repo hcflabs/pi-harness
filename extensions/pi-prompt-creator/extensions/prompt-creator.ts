@@ -13,11 +13,14 @@ import {
 import { createConfigStore, field, parsers, registerConfigReporting } from "@hcflabs/pi-config-store";
 import {
 	createEphemeralSubagentExecutor,
+	EphemeralSubagentError,
 	resolveRoleLaunch,
 	type EphemeralSubagentExecutor,
+	type EphemeralSubagentResult,
 	type Role,
 } from "@hcflabs/pi-subagent";
 import {
+	appendTaskUsage,
 	registerModelTask,
 	registerTaskModelsConfigReporting,
 	type ModelTask,
@@ -289,6 +292,11 @@ export default function promptCreatorExtension(pi: ExtensionAPI, options: Prompt
 			return;
 		}
 		const run: ActiveRun = { controller: new AbortController(), branchGeneration };
+		let draftModel: { provider: string; id: string } | undefined;
+		// The child Pi has no session here, so its spend joins this session's usage totals.
+		const recordUsage = (usage: EphemeralSubagentResult["usage"]) => {
+			if (draftModel && usage) appendTaskUsage(pi, DRAFT_TASK, { provider: draftModel.provider, model: draftModel.id, usage });
+		};
 		activeRun = run;
 		ctx.ui.setWidget(
 			WIDGET_KEY,
@@ -304,6 +312,7 @@ export default function promptCreatorExtension(pi: ExtensionAPI, options: Prompt
 					agentDir,
 				});
 				launch.args.push("--no-context-files", "--no-prompt-templates");
+				draftModel = launch.model;
 				return {
 					launch,
 					task: JSON.stringify(payload),
@@ -311,6 +320,7 @@ export default function promptCreatorExtension(pi: ExtensionAPI, options: Prompt
 				};
 			},
 		})).then((result) => {
+			recordUsage(result.usage);
 			if (!isCurrent(run)) return;
 			if (result.outcome !== "success" || result.stopReason !== "stop") throw new Error("Prompt drafting child failed.");
 			const drafted = parseDraftOutput(result.output);
@@ -321,6 +331,9 @@ export default function promptCreatorExtension(pi: ExtensionAPI, options: Prompt
 			candidate = drafted;
 			if (manual) showCandidate(ctx, drafted);
 			else ctx.ui.setWidget(WIDGET_KEY, [READY_WIDGET]);
+		}, (error: unknown) => {
+			if (error instanceof EphemeralSubagentError) recordUsage(error.usage);
+			throw error;
 		}).catch(() => {
 			if (isCurrent(run)) showFailure(ctx);
 		}).finally(() => {

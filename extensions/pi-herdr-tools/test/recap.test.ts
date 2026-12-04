@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test, { mock } from "node:test";
 import { SessionManager, type ExtensionAPI, type ExtensionContext } from "@earendil-works/pi-coding-agent";
-import idleRecapExtension, { RECAP_IDLE_MS, RECAP_PROMPT_BUDGET_BYTES } from "../internal/recap.ts";
+import idleRecapExtension, { RECAP_IDLE_MS, RECAP_PROMPT_BUDGET_BYTES, RECAP_TASK } from "../internal/recap.ts";
 
 type Handler = (event: any, ctx: ExtensionContext) => unknown;
 const model = { provider: "openai-codex", id: "gpt-5.6-luna", input: ["text"] };
@@ -19,8 +19,10 @@ function harness(options: { hasUI?: boolean; mode?: string; editorText?: string;
 	const terminalInput = new Set<(data: string) => unknown>();
 	const manager = SessionManager.inMemory();
 	manager.appendMessage({ role: "user", content: "fix the login crash", timestamp: 1 });
+	const usageRecords: Array<{ kind: string; provider: string; model: string }> = [];
 	const api = {
 		events: { on: () => () => {}, emit() {} },
+		appendUsage: ({ kind, provider, model }: { kind: string; provider: string; model: string }) => { usageRecords.push({ kind, provider, model }); },
 		on: (event: string, handler: Handler) => handlers.set(event, handler),
 		getSessionName: () => undefined,
 	} as unknown as ExtensionAPI;
@@ -57,7 +59,7 @@ function harness(options: { hasUI?: boolean; mode?: string; editorText?: string;
 		await flush();
 	};
 	const press = (data: string) => [...terminalInput].map((handler) => handler(data));
-	return { emit, idleFor, press, manager, signals, prompts, notifications, shown: () => widgets.filter(Boolean) };
+	return { emit, idleFor, press, manager, signals, prompts, notifications, usageRecords, shown: () => widgets.filter(Boolean) };
 }
 
 async function withTaskModels(run: () => Promise<void>): Promise<void> {
@@ -88,6 +90,17 @@ test("a settled run shows a recap only after the idle delay", async () => {
 		assert.equal(app.signals.length, 0);
 		await app.idleFor(1);
 		assert.deepEqual(app.shown(), [["↺ Recap: Goal: fix login. Next: run tests."]]);
+	});
+});
+
+test("a recap adds its model usage to the session", async () => {
+	await withTaskModels(async () => {
+		const usage = { input: 5, output: 3, cacheRead: 0, cacheWrite: 0, totalTokens: 8, cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 } };
+		const app = harness({ complete: async () => ({ stopReason: "stop", provider: model.provider, model: model.id, usage, content: [{ type: "text", text: "Goal: fix login." }] }) });
+		app.emit("agent_settled", { aborted: false });
+		await app.idleFor(RECAP_IDLE_MS);
+		assert.deepEqual(app.shown(), [["↺ Recap: Goal: fix login."]]);
+		assert.deepEqual(app.usageRecords, [{ kind: RECAP_TASK.id, provider: model.provider, model: model.id }]);
 	});
 });
 

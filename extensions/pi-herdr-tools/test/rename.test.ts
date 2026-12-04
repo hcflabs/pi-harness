@@ -5,7 +5,7 @@ import { join } from "node:path";
 import test from "node:test";
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { withWorktreeLock } from "@hcflabs/pi-herdr";
-import herdrRenameExtension from "../internal/rename.ts";
+import herdrRenameExtension, { RENAME_TASK } from "../internal/rename.ts";
 
 type Handler = (event: any, ctx: ExtensionContext) => unknown;
 type Command = (args: string, ctx: ExtensionContext) => Promise<void>;
@@ -42,6 +42,7 @@ function harness(options: {
 	const execCalls: string[][] = [];
 	const widgets: unknown[] = [];
 	const entries: Array<{ customType: string; data: unknown }> = [];
+	const usageRecords: Array<{ kind: string; provider: string; model: string }> = [];
 	const models = options.models ?? [defaultModel];
 	const sessionBranch = [...(options.branch ?? [])];
 	let sessionName = options.sessionName;
@@ -58,6 +59,9 @@ function harness(options: {
 		setSessionName(name: string) {
 			sessionName = name;
 			names.push(name);
+		},
+		appendUsage({ kind, provider, model }: { kind: string; provider: string; model: string }) {
+			usageRecords.push({ kind, provider, model });
 		},
 		appendEntry(customType: string, data: unknown) {
 			entries.push({ customType, data });
@@ -100,7 +104,7 @@ function harness(options: {
 	} as unknown as ExtensionContext;
 
 	herdrRenameExtension(api);
-	return { handlers, commands, ctx, names, notifications, notificationTypes, completionCalls, execCalls, widgets, entries };
+	return { handlers, commands, ctx, names, notifications, notificationTypes, completionCalls, execCalls, widgets, entries, usageRecords };
 }
 
 async function eventually(check: () => boolean): Promise<void> {
@@ -140,6 +144,23 @@ async function withAgentDir(run: (dir: string) => Promise<void>): Promise<void> 
 		await rm(dir, { recursive: true, force: true });
 	}
 }
+
+test("each rename model response adds its usage to the session", async () => {
+	await withAgentDir(async () => {
+		const usage = { input: 5, output: 3, cacheRead: 0, cacheWrite: 0, totalTokens: 8, cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0.001 } };
+		const replies = ["not a title", "feat: generated title"];
+		const app = harness({
+			branch: [{ type: "message", message: { role: "user", content: "rename this conversation" } }],
+			complete: async (call) => ({ ...response(replies.shift()!), provider: call.model.provider, model: call.model.id, usage }),
+		});
+		await app.handlers.get("session_start")?.({}, app.ctx);
+		await app.commands.get("rename")?.("", app.ctx);
+
+		assert.deepEqual(app.names, ["Generated title"]);
+		const record = { kind: RENAME_TASK.id, provider: defaultModel.provider, model: defaultModel.id };
+		assert.deepEqual(app.usageRecords, [record, record], "the repair call is counted too");
+	});
+});
 
 test("a pane ID without Herdr mode only persists the Pi title", async () => {
 	await withAgentDir(async () => {

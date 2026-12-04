@@ -35,6 +35,8 @@ Run `/remember I prefer concise release notes.` Pi proposes and reviews an entry
 | `pi-memory/prepareCandidate` | model task | For humans: assign a profile in `/task-models`. The task proposes a `/remember` entry and target, or declines. |
 | `pi-memory/promoteEntries` | model task | For humans: assign a profile in `/task-models`. The task proposes one guarded `/dream` promotion. |
 
+Each model task response adds its token and cost usage to the current session as a `usage` entry with the task ID as its kind. The Pi footer and `/session` count it.
+
 ## Flow
 
 ### Candidate review

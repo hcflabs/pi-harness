@@ -33,6 +33,8 @@ The extension creates `~/.pi/agent/prompts/<name>.md` and reloads Pi resources, 
 | `pi-prompt-creator/draft` | task | For `/task-models` users: select the draft model and thinking level. Default profile: `fast`. |
 | Analysis status widget and candidate message | ui | Show users progress, readiness, or failure. Displayed candidates are untrusted review material. |
 
+Each drafting child adds its token and cost usage to the current session as a `usage` entry with kind `pi-prompt-creator/draft`, also when the child fails. The Pi footer and `/session` count it.
+
 ## Flow
 
 ![Draft outcomes: a candidate proceeds to Main review and approval, null clears the widget, and failure shows a status; manual candidates appear immediately.](./docs/prompt-lifecycle.svg)
