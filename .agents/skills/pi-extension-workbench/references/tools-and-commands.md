@@ -72,8 +72,12 @@ Direct/model-only registration activates the tool; other exposures do not.
 Prefer these native policies over a custom discovery loader. When a loader is
 required, register candidates first and merge selected names into the current
 active set; unknown names are ignored. Changes reach the next model request.
-Use `getAllTools()` metadata and `sourceInfo`, not name/path guesses. Tool
-annotations are unverified hints, not authorization.
+Use `getAllTools()` metadata (`outputSchema` included since Pi 1.9) and
+`sourceInfo`, not name/path guesses. Tool annotations are unverified hints, not
+authorization. Since Pi 1.10, codemode's `reachesTools` returns `[]` because
+scripts wait for pending namespaces themselves; an extension that registered
+tools late from a `tool_call` handler on that signal must declare the namespace
+with `pi.registerPendingNamespace(namespace, ready)` instead.
 
 Pi 1.3 restores active tools from the session transcript on resume. A `--tools`
 list with only `+name`/`-name` entries modifies that restored selection. Plain
