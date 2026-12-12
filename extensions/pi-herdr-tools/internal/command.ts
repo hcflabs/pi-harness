@@ -1,11 +1,12 @@
 import { randomBytes } from "node:crypto";
-import { lstat, mkdir, readdir, readFile, realpath, rm, writeFile } from "node:fs/promises";
+import { existsSync } from "node:fs";
+import { constants, lstat, mkdir, open, readdir, realpath, rename, rm, writeFile } from "node:fs/promises";
 import { isAbsolute, join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { createConfigStore, extensionConfigDir, field, formatConfigIssues, parsers, recordDiagnostic, registerConfigReporting } from "@hcflabs/pi-config-store";
-import { awaitShellPrompt, createHerdrClient, hasHerdrErrorCode, herdrCommandFailure } from "@hcflabs/pi-herdr";
+import { awaitShellPrompt, createHerdrClient, hasHerdrErrorCode, herdrCommandFailure, shellOwnsForeground } from "@hcflabs/pi-herdr";
 import { scanProcessLease } from "@hcflabs/pi-process";
 import { isWithin, resolveRepoTarget } from "@hcflabs/pi-repo";
 import { Type, type Static } from "typebox";
@@ -21,6 +22,7 @@ const JOB_ID = /^cmd-[0-9a-f]{16}$/;
 const MAX_ARGV_BYTES = 64 * 1024;
 const STATUS_MAX_BYTES = 4096;
 const STOP_WAIT_MS = 5_000;
+const SEAL_GRACE_MS = 10_000;
 const POLL_MS = 100;
 
 export type CommandSplit = "right" | "down";
@@ -124,6 +126,8 @@ type Job = {
 	finalStatus?: Status;
 	/** The runner's process group, when the runner leads its own job group. */
 	group?: number;
+	/** When the runner line was submitted. A seal waits out a slow shell startup before trusting an idle foreground. */
+	dispatchedAt?: number;
 };
 
 type Status =
@@ -132,13 +136,20 @@ type Status =
 	| { state: "ended"; code: number | null; signal: string | null; timedOut: boolean; error?: string };
 
 async function readJson(path: string): Promise<Record<string, unknown> | undefined> {
-	let text: string;
-	try { text = await readFile(path, "utf8"); }
+	let handle;
+	// A named pipe must not block open before the file-type check, and a symlink must not redirect the read.
+	// The file is preserved either way; repair requires inspection of the original state.
+	try { handle = await open(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK); }
 	catch (error) { if ((error as NodeJS.ErrnoException).code === "ENOENT") return undefined; throw error; }
-	if (Buffer.byteLength(text, "utf8") > STATUS_MAX_BYTES) throw new Error(`${path} is larger than ${STATUS_MAX_BYTES} bytes.`);
-	const value: unknown = JSON.parse(text);
-	if (!value || typeof value !== "object" || Array.isArray(value)) throw new Error(`${path} is not a JSON object.`);
-	return value as Record<string, unknown>;
+	try {
+		const info = await handle.stat();
+		if (!info.isFile()) throw new Error(`${path} is not a regular file; it is preserved for inspection.`);
+		if (info.size > STATUS_MAX_BYTES) throw new Error(`${path} is larger than ${STATUS_MAX_BYTES} bytes.`);
+		const text = await handle.readFile({ encoding: "utf8" });
+		const value: unknown = JSON.parse(text);
+		if (!value || typeof value !== "object" || Array.isArray(value)) throw new Error(`${path} is not a JSON object.`);
+		return value as Record<string, unknown>;
+	} finally { await handle.close(); }
 }
 
 /** Saved process status. The runner writes it outside the terminal; screen text is never status evidence. */
@@ -260,6 +271,47 @@ export default function herdrCommandExtension(pi: ExtensionAPI, options: { agent
 		await rm(job.directory, { recursive: true, force: true });
 		return `Stopped job ${job.id}: pane ${job.paneId} is closed and no process holds the job lease. Final status: ${describeStatus(status)}.`;
 	};
+	/** Seal a job whose runner never started, so read and checkout admission do not wait for evidence that can never arrive.
+	 * Moving launch.json aside first makes a late runner exit before it can spawn anything. Two empty lease scans then
+	 * prove no runner or command process is alive: a live runner holds the lease from before its spawn until its exit,
+	 * and a spawned command inherits the lease. Any lease holder restores the launch and keeps the job starting. */
+	const sealUnstarted = async (job: Job): Promise<Status | undefined> => {
+		// A present pane can still execute the runner line. Seal only when the pane is gone, or when the shell
+		// itself owns the foreground long after dispatch: a live runner would be the foreground program, and the
+		// grace covers a slow shell startup. Screen text is never evidence; process-info and the lease are.
+		if (await paneExists(job)) {
+			if (Date.now() - (job.dispatchedAt ?? 0) < SEAL_GRACE_MS) return undefined;
+			const info = await herdr.exec(["pane", "process-info", "--pane", job.paneId], { cwd: job.cwd });
+			if (info.code !== 0 || info.killed || !shellOwnsForeground(info.stdout)) return undefined;
+		}
+		const launchPath = join(job.directory, "launch.json");
+		const sealedPath = join(job.directory, "launch.sealed.json");
+		try { await rename(launchPath, sealedPath); }
+		catch (error) { if ((error as NodeJS.ErrnoException).code === "ENOENT") return undefined; throw error; }
+		try {
+			for (let scan = 0; scan < 2; scan++) {
+				if ((await leaseHolders(job)).length) {
+					await rename(sealedPath, launchPath);
+					return undefined;
+				}
+				if (scan === 0) await delay(50);
+			}
+			const error = "the command runner never started; the pane shell could not execute it (for example, its Node binary no longer exists). No command ran.";
+			try {
+				await writeFile(join(job.directory, "status.json"), `${JSON.stringify({ token: job.token, code: null, signal: null, timedOut: false, error, endedAt: Date.now() })}\n`, { mode: 0o600, flag: "wx" });
+			} catch (writeError) {
+				// A runner that finished during the seal already saved the real status; keep it.
+				if ((writeError as NodeJS.ErrnoException).code !== "EEXIST") throw writeError;
+				await rename(sealedPath, launchPath).catch(() => {});
+				return await jobStatus(job);
+			}
+			return { state: "ended", code: null, signal: null, timedOut: false, error };
+		} catch (error) {
+			// Restore the launch on any failure so a live runner is never disowned.
+			await rename(sealedPath, launchPath).catch(() => {});
+			throw error;
+		}
+	};
 
 	pi.registerTool({
 		name: "herdr_command",
@@ -284,7 +336,11 @@ export default function herdrCommandExtension(pi: ExtensionAPI, options: { agent
 				if (params.action === "stop") return { content: [{ type: "text" as const, text: await stopJob(job) }], details: { id: job.id, stopped: true } };
 				const loaded = store.loadSync();
 				const config = loaded.status === "ok" ? loaded.value.commandPane : DEFAULT_COMMAND_CONFIG;
-				const status = job.finalStatus ?? await jobStatus(job);
+				let status = job.finalStatus ?? await jobStatus(job);
+				if (status.state === "starting") {
+					const sealed = await sealUnstarted(job);
+					if (sealed) { status = sealed; endActivity(job); }
+				}
 				const lines = params.lines ?? config.readLines;
 				let output = "";
 				let truncated = false;
@@ -361,7 +417,9 @@ export default function herdrCommandExtension(pi: ExtensionAPI, options: { agent
 			job.paneId = paneId;
 			job.terminalId = terminalId!;
 			jobs.set(id, job);
-			await writeFile(join(directory, "job.json"), `${JSON.stringify({ id, token, paneId, terminalId, cwd, access: job.access })}\n`, { mode: 0o600, flag: "wx" });
+			const dispatchedAt = Date.now();
+			await writeFile(join(directory, "job.json"), `${JSON.stringify({ id, token, paneId, terminalId, cwd, access: job.access, dispatchedAt })}\n`, { mode: 0o600, flag: "wx" });
+			job.dispatchedAt = dispatchedAt;
 			// A session that ended during the split must not receive a new command.
 			if (closed) {
 				await herdr.exec(["pane", "close", paneId], { cwd });
@@ -376,13 +434,18 @@ export default function herdrCommandExtension(pi: ExtensionAPI, options: { agent
 				endActivity(job);
 				throw new Error(`herdr_command pane ${paneId} did not show a ready shell: ${herdrCommandFailure(["pane", "process-info", paneId], ready)}. The pane was closed; no command was started.`);
 			}
-			const line = [process.execPath, RUNNER, directory].map(shellQuote).join(" ");
+			// The runtime's own Node binary can disappear after an upgrade while Pi keeps running. Fall back to the
+			// pane shell's PATH lookup so the runner still starts; a read seals the job if the shell cannot execute it.
+			const nodeBinary = existsSync(process.execPath) ? process.execPath : "node";
+			const line = [nodeBinary, RUNNER, directory].map(shellQuote).join(" ");
 			const ran = await herdr.exec(["pane", "run", paneId, line], { cwd });
 			if (ran.code !== 0 || ran.killed) {
 				// The text can still have reached the shell. Keep the job and its activity until stop proves the end.
 				job.uncertain = herdrCommandFailure(["pane", "run", paneId], ran);
 				throw new Error(`herdr_command could not confirm the start of job ${id} in pane ${paneId}: ${job.uncertain}. Use read, then stop, for this job.`);
 			}
+			// The grace measures from actual submission, not from before the shell-readiness wait.
+			job.dispatchedAt = Date.now();
 			const text = `Started job ${id} in pane ${paneId} (cwd ${cwd}, access ${job.access}). Use herdr_command read with this id to check it; read never waits. Use stop to end the job and close its pane.`;
 			return { content: [{ type: "text" as const, text }], details: { id, paneId, cwd, access: job.access } };
 		},
@@ -400,19 +463,21 @@ export default function herdrCommandExtension(pi: ExtensionAPI, options: { agent
 			const directory = join(commandsDirectory, id);
 			try {
 				const saved = await readJson(join(directory, "job.json"));
-				const launch = await readJson(join(directory, "launch.json"));
+				const sealedLaunch = await readJson(join(directory, "launch.sealed.json"));
+				const launch = await readJson(join(directory, "launch.json")) ?? sealedLaunch;
 				if (!saved || !launch || saved.id !== id || saved.token !== launch.token || typeof saved.paneId !== "string"
 					|| typeof saved.terminalId !== "string" || typeof saved.cwd !== "string" || (saved.access !== "read" && saved.access !== "write")) continue;
 				const leaseInfo = await lstat(join(directory, "process.lease"));
 				const job: Job = { id, token: saved.token as string, directory, paneId: saved.paneId, terminalId: saved.terminalId,
 					lease: { dev: leaseInfo.dev, ino: leaseInfo.ino }, cwd: saved.cwd, command: String(launch.command), args: [],
-					access: saved.access, maxRuntimeMs: 0, activity: false };
+					access: saved.access, maxRuntimeMs: 0, activity: false, dispatchedAt: typeof saved.dispatchedAt === "number" ? saved.dispatchedAt : 0 };
 				if (!(await leaseHolders(job)).length && !await paneExists(job)) {
 					await rm(directory, { recursive: true, force: true });
 					continue;
 				}
 				jobs.set(id, job);
-				if (job.access === "write") {
+				// A sealed job can never write again; restore it without checkout activity so stop can close its pane.
+				if (job.access === "write" && !sealedLaunch) {
 					job.activity = true;
 					pi.events.emit(CHECKOUT_ACTIVITY_START, { jobId: id, cwd: job.cwd });
 				}

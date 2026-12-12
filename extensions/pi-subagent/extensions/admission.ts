@@ -3,7 +3,8 @@ import { isAbsolute } from "node:path";
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { isWithin, resolveRepoTarget } from "@hcflabs/pi-repo";
 
-// Main's own tools that never change a checkout; every other Main call may write.
+// Main's own tools that never change a checkout; every other Main call may write. A tool whose author
+// declares `readOnlyHint` also never writes, so the registry answers for tools this list does not name.
 // `codemode` mutates nothing itself: its nested tool calls are admitted by their own names.
 const MAIN_NON_WRITING_TOOLS = new Set([
 	"read", "grep", "find", "ffgrep", "fffind", "ls", "codegraph_explore", "subagent_status", "subagent_repos", "codemode",
@@ -31,8 +32,8 @@ export const CHECKOUT_ACTIVITY_START = "pi:checkout-activity:start";
 export const CHECKOUT_ACTIVITY_END = "pi:checkout-activity:end";
 
 /** `herdr_command` writes only when it starts a job with write access. Read, stop, and read-access jobs do not write. */
-function writingMainCall(toolName: string, input: unknown): boolean {
-	if (toolName !== "herdr_command") return !MAIN_NON_WRITING_TOOLS.has(toolName);
+function writingMainCall(toolName: string, input: unknown, readOnly: (toolName: string) => boolean): boolean {
+	if (toolName !== "herdr_command") return !MAIN_NON_WRITING_TOOLS.has(toolName) && !readOnly(toolName);
 	const { action, access } = (input ?? {}) as { action?: unknown; access?: unknown };
 	return action === "start" && access !== "read";
 }
@@ -52,6 +53,8 @@ export type CheckoutAdmission = ((toolCallId: string) => () => void) & {
 };
 
 export function registerCheckoutAdmission(pi: ExtensionAPI, classifyDirect: (input: unknown) => DirectAdmission): CheckoutAdmission {
+	// A tool whose author declares `readOnlyHint` does not modify its environment, so it cannot write a checkout.
+	const readOnly = (toolName: string) => pi.getAllTools().find((tool) => tool.name === toolName)?.annotations?.readOnlyHint === true;
 	const heldCalls = new Set<string>();
 	const calls = new Map<string, { direct: boolean; keys?: readonly string[] }>();
 	// One Git lookup per working directory per session; a failed lookup is retried.
@@ -77,7 +80,7 @@ export function registerCheckoutAdmission(pi: ExtensionAPI, classifyDirect: (inp
 	};
 	pi.on("tool_call", async (event, ctx) => {
 		const direct = event.toolName === "delegate_task";
-		const classified = direct ? classifyDirect(event.input) : writingMainCall(event.toolName, event.input);
+		const classified = direct ? classifyDirect(event.input) : writingMainCall(event.toolName, event.input, readOnly);
 		if (classified === false) return;
 		const repos: ReadonlyArray<string | undefined> = classified === true ? [undefined] : classified;
 		const call: { direct: boolean; keys?: readonly string[] } = { direct };

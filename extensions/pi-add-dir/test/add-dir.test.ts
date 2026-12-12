@@ -116,6 +116,7 @@ function extensionContext(cwd: string, getBranch: () => unknown[], reload = asyn
 		sessionManager: { getBranch },
 		ui: { addAutocompleteProvider() {}, setWidget() {} },
 		reload,
+		waitForIdle: async () => {},
 	} as unknown as ExtensionContext;
 }
 
@@ -144,6 +145,7 @@ function interactiveContext(
 			select: options.select ?? (async () => undefined),
 		},
 		reload: options.reload ?? (async () => {}),
+		waitForIdle: async () => {},
 	} as unknown as ExtensionContext;
 }
 

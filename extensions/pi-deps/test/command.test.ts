@@ -143,8 +143,8 @@ test("/deps without an argument in a subdirectory of a repo toggles the hook of 
 
 test("a parent session watches the repo that /deps enabled", async (t) => {
 	const { parent, roots } = await parentWithRepos(t, ["app"]);
-	const stateDir = join(roots[0]!, ".git", "pi-deps");
-	await mkdir(stateDir);
+	const stateDir = join(roots[0]!, ".context", "pi-harness", "pi-deps");
+	await mkdir(stateDir, { recursive: true });
 	await writeFile(join(stateDir, "status.json"), JSON.stringify({ state: "error", message: "pnpm exited 1" }));
 	const run = await session(t, parent);
 	assert.deepEqual(run.widgets, []); // nothing to watch before /deps selects a repo
@@ -159,8 +159,8 @@ test("a parent session does not watch a repo that /deps disabled", async (t) => 
 	const run = await session(t, parent);
 	await run.run("app"); // enable
 	await delay(200); // the watcher finds no status and stops
-	const stateDir = join(roots[0]!, ".git", "pi-deps");
-	await mkdir(stateDir);
+	const stateDir = join(roots[0]!, ".context", "pi-harness", "pi-deps");
+	await mkdir(stateDir, { recursive: true });
 	await writeFile(join(stateDir, "status.json"), JSON.stringify({ state: "error", message: "late" }));
 	await run.run("app"); // disable
 	await delay(200);

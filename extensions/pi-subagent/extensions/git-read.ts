@@ -14,7 +14,7 @@ const OUTPUT_BYTES = 32 * 1024;
 const TIMEOUT_MS = 30_000;
 const Parameters = Type.Object({
 	operation: StringEnum(["status", "diff", "show", "log", "blame", "rev-parse"]),
-	mode: Type.Optional(StringEnum(["working", "staged", "committed"], { description: "Diff only; defaults to working (unstaged). Committed requires base and tip." })),
+	mode: Type.Optional(StringEnum(["working", "staged", "committed"], { description: "Diff only; defaults to working (unstaged). Working/staged diff omits untracked files; use read for their current content. Committed requires base and tip." })),
 	repo: Type.Optional(Type.String({ minLength: 1, description: "Child Git repository as a path relative to the assigned cwd, such as team/service. Required when cwd is not a Git repository. Same rules as the delegate_task repo. Omit it to use cwd." })),
 	base: Type.Optional(Type.String()),
 	tip: Type.Optional(Type.String()),
@@ -141,7 +141,7 @@ export default function gitRead(pi: ExtensionAPI): void {
 	if (!process.argv.includes(`--${ROLE_TOOL_POLICY_FLAG}`) || !roleToolPolicyFromArgv(process.argv).includes("git_read")) return;
 	pi.registerTool({
 		name: "git_read", label: "Git read",
-		description: "Read bounded local Git evidence: status, working or staged diff, base-to-tip diff, show of a commit or file, log, blame, and rev-parse of a commit. The operations are fixed and read-only. The tool accepts no shell, no options, no network, no tests, and no changes. If cwd is not a Git repository, set repo to a child Git repository, as a path relative to cwd. Paths are relative to the selected repo, or to cwd if repo is omitted. The tool keeps at most the last 32 KiB of output. If the output is truncated, narrow the path, ref, or line scope. Each call has a 30-second timeout.",
+		description: "Read bounded local Git evidence: status, working or staged diff, base-to-tip diff, show of a commit or file, log, blame, and rev-parse of a commit. Working/staged diff omits untracked files; show reads committed content (HEAD by default), not current files. For current files, including untracked files, use the Role's read tool if available; this is not committed evidence. The operations are fixed and read-only. The tool accepts no shell, no options, no network, no tests, and no changes. If cwd is not a Git repository, set repo to a child Git repository, as a path relative to cwd. Paths are relative to the selected repo, or to cwd if repo is omitted. The tool keeps at most the last 32 KiB of output. If the output is truncated, narrow the path, ref, or line scope. Each call has a 30-second timeout.",
 		parameters: Parameters,
 		outputSchema: Result,
 		async execute(_id, input, signal, _update, ctx) {

@@ -1,6 +1,6 @@
 import { setTimeout as delay } from "node:timers/promises";
 import { randomUUID } from "node:crypto";
-import { link, mkdir, readFile, rename, rm, writeFile, chmod } from "node:fs/promises";
+import { link, lstat, mkdir, readFile, rename, rm, writeFile, chmod } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { type ExtensionAPI, type ExtensionContext } from "@earendil-works/pi-coding-agent";
@@ -88,14 +88,15 @@ interface InstallStatus {
 	message?: string;
 }
 
-// The absolute Git directory of `cwd`, or undefined when Git cannot find one.
-async function gitDirectory(pi: ExtensionAPI, cwd: string): Promise<string | undefined> {
-	const git = await pi.exec("git", ["rev-parse", "--path-format=absolute", "--git-dir"], { cwd });
+// The absolute checkout root of `cwd`, or undefined when Git cannot find one.
+async function checkoutRoot(pi: ExtensionAPI, cwd: string): Promise<string | undefined> {
+	const git = await pi.exec("git", ["rev-parse", "--show-toplevel"], { cwd });
 	return git.code !== 0 || git.killed ? undefined : git.stdout.trim();
 }
 
 // Watches the status file written by the background installer spawned by the post-checkout hook.
-// It reads the Git directory of `cwd`. A session in a parent directory has none, so it watches nothing.
+// State lives under the checkout's `.context/pi-harness/pi-deps`, never inside Git internals.
+// A session in a parent directory has no checkout root, so it watches nothing.
 // First consumer wins: the status file is removed once reported.
 async function watchDependencyInstallation(
 	pi: ExtensionAPI,
@@ -104,13 +105,24 @@ async function watchDependencyInstallation(
 	signal: AbortSignal,
 ): Promise<void> {
 	if (ctx.mode !== "tui") return;
-	const gitDir = await gitDirectory(pi, cwd);
-	if (gitDir === undefined) return;
-	const stateDir = join(gitDir, "pi-deps");
+	const root = await checkoutRoot(pi, cwd);
+	if (root === undefined) return;
+	const stateDir = join(root, ".context", "pi-harness", "pi-deps");
 	const statusPath = join(stateDir, "status.json");
+	// A symlinked state path can redirect reads or writes outside the checkout; preserve it and stop.
+	const unsafePath = async (): Promise<boolean> => {
+		for (const path of [dirname(dirname(stateDir)), dirname(stateDir), stateDir, statusPath]) {
+			try {
+				const info = await lstat(path);
+				if (info.isSymbolicLink() || (path !== statusPath && !info.isDirectory())) return true;
+			} catch (error) { if ((error as NodeJS.ErrnoException).code !== "ENOENT") return true; }
+		}
+		return false;
+	};
 	let parseFailures = 0;
 	// The "unreadable" state is local to the watcher. Its message holds the error code.
 	const readStatus = async (): Promise<InstallStatus | undefined> => {
+		if (await unsafePath()) return { state: "unreadable", message: "unsafe state path" };
 		let text: string;
 		try {
 			text = await readFile(statusPath, "utf8");
@@ -242,7 +254,7 @@ export default function depsExtension(pi: ExtensionAPI): void {
 					"info",
 				);
 				// A session in a parent directory has no Git directory to watch. It watches the repo that /deps enabled.
-				if (toggled.enabled && selector && await gitDirectory(pi, ctx.cwd) === undefined) startWatcher(ctx, cwd);
+				if (toggled.enabled && selector && await checkoutRoot(pi, ctx.cwd) === undefined) startWatcher(ctx, cwd);
 			} catch (error) {
 				throw new Error(`Cannot toggle dependency preparation: ${errorMessage(error)}`, { cause: error });
 			}

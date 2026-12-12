@@ -1,4 +1,4 @@
-import { lock } from "proper-lockfile";
+import { lockSync } from "proper-lockfile";
 
 export interface HerdrExecResult {
 	code: number;
@@ -33,7 +33,7 @@ const SHELL_FOREGROUND_MAX_POLLS = SHELL_PROMPT_TIMEOUT_MS / SHELL_PROMPT_POLL_M
  * file children share the shell's group, while a job started from the prompt (such as a Pi agent)
  * runs in its own group.
  */
-function shellOwnsForeground(stdout: string): boolean {
+export function shellOwnsForeground(stdout: string): boolean {
 	let parsed: unknown;
 	try {
 		parsed = JSON.parse(stdout);
@@ -189,12 +189,21 @@ export function hasHerdrErrorCode(result: Pick<HerdrExecResult, "stdout" | "stde
 }
 
 /** Lock a Herdr worktree checkout path while mutating it via the Herdr CLI. */
-export async function withWorktreeLock<T>(checkout: string, operation: () => Promise<T>): Promise<T> {
-	const release = await lock(checkout);
+export async function withWorktreeLock<T>(checkout: string, operation: () => Promise<T>, options: { update?: number; stale?: number } = {}): Promise<T> {
+	let compromised: Error | undefined;
+	// Synchronous heartbeats cannot remain in flight when release removes the lock. A compromised
+	// heartbeat must surface as an operation error, never as an unhandled exit or a release of a lock we no longer own.
+	const release = lockSync(checkout, { ...options, onCompromised: (error) => { compromised = error; } });
 	try {
-		return await operation();
+		const result = await operation();
+		if (compromised) throw compromised;
+		return result;
+	} catch (error) {
+		if (compromised && error !== compromised) throw new AggregateError([error, compromised], "Operation failed and lock ownership was lost.");
+		throw error;
 	} finally {
-		await release();
+		// A compromised lock is no longer ours to release.
+		if (!compromised) release();
 	}
 }
 

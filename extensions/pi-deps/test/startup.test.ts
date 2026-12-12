@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { chmod, mkdtemp, mkdir, readFile, rm, stat, writeFile } from "node:fs/promises";
+import { chmod, lstat, mkdtemp, mkdir, readFile, rm, stat, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { setImmediate } from "node:timers/promises";
@@ -10,9 +10,9 @@ import depsExtension from "../extensions/deps.ts";
 async function fixture(t: TestContext, status: object | string = { state: "running" }) {
 	const gitDir = await mkdtemp(join(tmpdir(), "pi-deps-startup-"));
 	t.after(() => rm(gitDir, { recursive: true, force: true }));
-	const stateDir = join(gitDir, "pi-deps");
+	const stateDir = join(gitDir, ".context", "pi-harness", "pi-deps");
 	const statusPath = join(stateDir, "status.json");
-	await mkdir(stateDir);
+	await mkdir(stateDir, { recursive: true });
 	await writeFile(statusPath, typeof status === "string" ? status : JSON.stringify(status));
 	const handlers = new Map<string, (event: unknown, ctx: ExtensionContext) => Promise<void> | void>();
 	const ready = Promise.withResolvers<void>();
@@ -140,4 +140,16 @@ test("a status file without read permission stops at once with EACCES", { skip: 
 	await run.cleared;
 	assert.deepEqual(run.statuses, [undefined]);
 	assert.deepEqual(run.widgets, [[`pi-deps: cannot read status file ${run.statusPath}: EACCES`]]);
+});
+test("a symlinked status path stops at once and preserves the link", async (t) => {
+	const run = await fixture(t);
+	const target = join(run.statusPath, "..", "elsewhere.json");
+	await writeFile(target, JSON.stringify({ state: "ok" }));
+	await rm(run.statusPath);
+	await symlink(target, run.statusPath);
+	await run.start();
+	await run.cleared;
+	assert.deepEqual(run.statuses, [undefined]);
+	assert.deepEqual(run.widgets, [[`pi-deps: cannot read status file ${run.statusPath}: unsafe state path`]]);
+	assert.ok((await lstat(run.statusPath)).isSymbolicLink());
 });

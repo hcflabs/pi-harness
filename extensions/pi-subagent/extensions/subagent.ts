@@ -322,12 +322,23 @@ export default function subagentExtension(pi: ExtensionAPI): void {
 	let directSequence = 0;
 	const directTasks = new Map<string, {
 		controller: AbortController; settled: Promise<void>; handles: DirectHandle[]; tabs: DirectTabRecord[];
+		pendingResult?: (sessionId: string) => boolean;
 		close?: (current: () => boolean) => Promise<void>; closeScope?: () => boolean; allocation?: DirectAllocationRecord; recovery?: string;
 		/** Saved sessions this task continues; claimed before any await so a second request cannot reuse them. */
 		continues?: ReadonlySet<string>;
 		/** Read workflows only: stop one running worker while siblings continue. */
 		stopWorker?: { running(): string[]; stop(entryId: string, current: () => boolean): Promise<void> };
 	}>();
+	// An extension that auto-continues the session (for example pi-goal) asks whether a delegated
+	// result delivery is still owed to this session. Only a live delivery may replace its next turn.
+	pi.events.on("pi-subagent:pending-result", (data) => {
+		if (!data || typeof data !== "object" || typeof (data as { sessionId?: unknown }).sessionId !== "string"
+			|| !("pending" in data) || typeof (data as { pending?: unknown }).pending !== "boolean") return;
+		const { sessionId } = data as unknown as { sessionId: string };
+		if ([...directTasks.values()].some((task) => task.pendingResult?.(sessionId)) || isolatedSurface.hasPendingResult(sessionId)) {
+			(data as { pending: boolean }).pending = true;
+		}
+	});
 	const sameTabs = (task: DirectTask, tabs: readonly DirectTabRecord[]) => task.tabs.length === tabs.length && task.tabs.every((tab, index) => {
 		const saved = tabs[index]!;
 		return tab.entryId === saved.entryId && tab.name === saved.name && tab.tabId === saved.tabId
@@ -889,6 +900,7 @@ export default function subagentExtension(pi: ExtensionAPI): void {
 			});
 			const controller = new AbortController();
 			const launchEpoch = sessionEpoch;
+			const launchSessionId = ctx.sessionManager.getSessionId();
 			const recordEpoch = directRecordEpoch;
 			const handles: DirectHandle[] = [];
 			const tabs: DirectTabRecord[] = [];
@@ -1019,6 +1031,9 @@ export default function subagentExtension(pi: ExtensionAPI): void {
 				resolveSettled();
 				throw boundedError(error);
 			} finally { signal?.removeEventListener("abort", abortLaunch); }
+			local.pendingResult = (sessionId) => !controller.signal.aborted && launchEpoch === sessionEpoch
+				&& sessionId === launchSessionId && ctx.sessionManager.getSessionId() === launchSessionId
+				&& latestCtx?.sessionManager.getSessionId() === launchSessionId;
 			void (async () => {
 				try {
 					await new Promise<void>((resolve) => setImmediate(resolve));
@@ -1076,6 +1091,7 @@ export default function subagentExtension(pi: ExtensionAPI): void {
 						try { await local.close!(() => directTasks.get(taskId) === local); }
 						catch { /* Retain ownership and admission for an explicit guarded retry. */ }
 					} else directTasks.delete(taskId);
+					local.pendingResult = undefined;
 					if (!controller.signal.aborted) reportDirect(launchEpoch, taskId, ref, workflow.mode, [...states.values()], tabs, local.recovery);
 					resolveSettled();
 				}

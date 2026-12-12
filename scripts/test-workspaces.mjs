@@ -1,11 +1,15 @@
 import { spawn } from "node:child_process";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { changedFilesSince, selectAffected, workspaceManifests } from "./affected-workspaces.mjs";
 
 const packageManagerExecPath = process.env.npm_execpath;
 if (!packageManagerExecPath) throw new Error("Package manager executable is required to run workspace tests.");
 
 const concurrency = 2;
-const testArgs = process.argv.slice(2);
+const argv = process.argv.slice(2);
+// --affected limits the run to workspaces a base revision can affect; BASE_SHA names the base.
+const affectedMode = argv[0] === "--affected";
+const testArgs = affectedMode ? argv.slice(1) : argv;
 const workspaces = ["extensions", "packages"]
 	.flatMap((root) => readdirSync(root, { withFileTypes: true })
 		.filter((entry) => entry.isDirectory() && existsSync(`${root}/${entry.name}/package.json`))
@@ -15,11 +19,18 @@ const workspaces = ["extensions", "packages"]
 
 if (!workspaces.length) throw new Error("No workspace test scripts found.");
 
+const selectedWorkspaces = affectedMode
+	? selectAffected(changedFilesSince(process.env.BASE_SHA || "origin/main"), workspaceManifests())
+	: workspaces;
 const prioritizedWorkspaces = ["@hcflabs/pi-subagent"];
 const scheduledWorkspaces = [
-	...prioritizedWorkspaces.filter((workspace) => workspaces.includes(workspace)),
-	...workspaces.filter((workspace) => !prioritizedWorkspaces.includes(workspace)),
+	...prioritizedWorkspaces.filter((workspace) => workspaces.includes(workspace) && selectedWorkspaces.includes(workspace)),
+	...workspaces.filter((workspace) => selectedWorkspaces.includes(workspace) && !prioritizedWorkspaces.includes(workspace)),
 ];
+if (!scheduledWorkspaces.length) {
+	console.log("No affected workspaces; skipping workspace tests.");
+	process.exit(0);
+}
 const failures = [];
 
 function run(workspace) {

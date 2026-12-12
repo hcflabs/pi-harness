@@ -713,7 +713,9 @@ function prepareRoleLaunchFromSkills(
 		if (typeof value !== "string" || value.includes("\0")) throw new Error(`Invalid launch environment value: ${key}`);
 		return [key, value];
 	}));
-	const args = ["--no-session", "--no-extensions", "--no-skills", "--exclude-tools", CHILD_EXCLUDED_TOOL_NAMES.join(",")];
+	// Native MCP registry changes can activate tool_search again unless registration is excluded.
+	const excludedTools = [...CHILD_EXCLUDED_TOOL_NAMES, ...(tools.includes("tool_search") ? [] : ["tool_search"])];
+	const args = ["--no-session", "--no-extensions", "--no-skills", "--exclude-tools", excludedTools.join(",")];
 	args.push(`--${ROLE_MCP_POLICY_FLAG}`, JSON.stringify(mcps));
 	for (const extension of new Set(extensions)) args.push("--extension", extension);
 	for (const skill of skills.paths) args.push("--skill", skill);

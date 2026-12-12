@@ -38,11 +38,13 @@ async function admissionHarness(t: { after: (callback: () => Promise<void>) => v
 	const app = {
 		lookup: async () => {},
 		execs: 0,
+		tools: [] as Array<{ name: string; annotations?: { readOnlyHint?: boolean } }>,
 		checkout,
 		emit: (channel: string, data: unknown) => { for (const handler of busHandlers.get(channel) ?? []) handler(data); },
 		hold: registerCheckoutAdmission({
 			on(event: string, handler: (...args: any[]) => any) { handlers.set(event, handler); },
 			events: { on(channel: string, handler: (data: unknown) => void) { busHandlers.set(channel, [...busHandlers.get(channel) ?? [], handler]); return () => {}; }, emit() {} },
+			getAllTools: () => app.tools,
 			exec: async () => {
 				app.execs++;
 				await app.lookup();
@@ -91,6 +93,25 @@ test("Main edits, all Bash and nested writes run together; direct writers wait f
 	assertAdmissionBlocked(await app.call("direct"), "script/2");
 	app.end("script/2");
 	assert.equal(await app.call("direct"), undefined);
+});
+test("a direct writer does not block Main tools that declare readOnlyHint", async (t) => {
+	const app = await admissionHarness(t);
+	app.tools = [
+		{ name: "web_search", annotations: { readOnlyHint: true } },
+		{ name: "session_search", annotations: { readOnlyHint: true } },
+		{ name: "memory", annotations: { readOnlyHint: false } },
+		{ name: "custom_write" },
+	];
+	assert.equal(await app.call("direct"), undefined);
+	app.hold("direct");
+	// Annotated read-only tools run during a held writer; the hardcoded list still covers the built-ins.
+	assert.equal(await app.call("search", "web_search"), undefined);
+	assert.equal(await app.call("recall", "session_search"), undefined);
+	assert.equal(await app.call("read", "read"), undefined);
+	// Unannotated or write-annotated tools stay blocked.
+	assertAdmissionBlocked(await app.call("remember", "memory"), "direct");
+	assertAdmissionBlocked(await app.call("custom", "custom_write"), "direct");
+	app.end("direct");
 });
 
 test("direct ownership excludes other writers, permits reads and isolated calls, and survives held shutdown", async (t) => {
@@ -358,6 +379,7 @@ function harness(options: {
 	const theme = { fg: (_color: string, value: string) => value };
 	const api = {
 		events: { on: () => () => {}, emit() {} },
+		getAllTools: () => [...tools.values()],
 		on(event: string, handler: (...args: any[]) => any) {
 			const previous = handlers.get(event);
 			handlers.set(event, (...args) => {
@@ -2133,6 +2155,7 @@ test("admission from a non-Git parent reserves each child checkout and treats Ma
 	const hold = registerCheckoutAdmission({
 		on(event: string, handler: (...args: any[]) => any) { handlers.set(event, handler); },
 		events: { on() { return () => {}; }, emit() {} },
+		getAllTools: () => [],
 		exec: async (_command: string, _args: string[], options: { cwd: string }) => {
 			const root = Object.values(children).find((child) => options.cwd === child || options.cwd.startsWith(`${child}/`));
 			return root ? { stdout: `${root}\n`, stderr: "", code: 0, killed: false } : { stdout: "", stderr: "fatal: not a git repository", code: 128, killed: false };

@@ -108,7 +108,7 @@ test("the runner and its command hold the job lease until they end", { skip: !ha
 type Harness = Awaited<ReturnType<typeof commandHarness>>;
 
 /** A fake Herdr that runs the typed runner line without a shell, and a real runner and lsof. */
-async function commandHarness(t: { after: (callback: () => Promise<void>) => void }, overrides: { processInfo?: (args: string[]) => ExecResult | undefined } = {}) {
+async function commandHarness(t: { after: (callback: () => Promise<void>) => void }, overrides: { processInfo?: (args: string[]) => ExecResult | undefined; run?: (args: string[]) => ExecResult | undefined } = {}) {
 	const agentDir = await tempDir(t, "pi-herdr-command-agent-");
 	const repoParent = await tempDir(t, "pi-herdr-command-parent-");
 	const repo = join(repoParent, "team", "service");
@@ -145,6 +145,8 @@ async function commandHarness(t: { after: (callback: () => Promise<void>) => voi
 			}
 			if (args[0] === "pane" && args[1] === "process-info") { const result = overrides.processInfo?.(args); if (result) return result; }
 			if (args[0] === "pane" && args[1] === "run" && args[3]!.includes("command-runner.mjs")) {
+				const override = overrides.run?.(args);
+				if (override) return override;
 				// The fake shell runs the quoted runner line without a shell, as the leader of a new job group.
 				const words = [...args[3]!.matchAll(/'([^']*)'/g)].map((match) => match[1]!);
 				spawn(words[0]!, words.slice(1), { stdio: "ignore", detached: true }).unref();
@@ -258,5 +260,83 @@ test("a new session runtime restores a running write job and its activity, and s
 		const stopped = await execute!("call", prepare!({ action: "stop", id }), undefined, undefined, first.ctx);
 		assert.match(stopped.content[0].text, /stopped by SIGTERM/);
 		assert.deepEqual(events.at(-1), [CHECKOUT_ACTIVITY_END, { jobId: id }]);
+	});
+});
+test("read seals a job whose runner never started when its pane is gone, and releases write activity", { skip: !hasLsof && "lsof is not installed" }, async (t) => {
+	await withPane("w1:p1", async () => {
+		// The shell accepts the runner line but never executes it, and the pane then disappears.
+		const app = await commandHarness(t, { run: () => success() });
+		const { id, cwd } = (await app.run({ action: "start", command: "true", access: "write" })).details as { id: string; cwd: string };
+		assert.deepEqual(app.events, [[CHECKOUT_ACTIVITY_START, { jobId: id, cwd }]]);
+		app.panes.delete("w1:p2");
+		const read = await app.run({ action: "read", id });
+		assert.match(read.content[0].text, /failed to start: the command runner never started/);
+		assert.deepEqual(app.events.at(-1), [CHECKOUT_ACTIVITY_END, { jobId: id }]);
+		const directory = join(app.agentDir, "config", "pi-herdr-tools", "commands", id);
+		// The sealed launch keeps the evidence; a late runner cannot find launch.json and exits before spawning.
+		await assert.rejects(readFile(join(directory, "launch.json"), "utf8"), /ENOENT/);
+		assert.equal(typeof JSON.parse(await readFile(join(directory, "launch.sealed.json"), "utf8")).token, "string");
+		const stopped = await app.run({ action: "stop", id });
+		assert.match(stopped.content[0].text, /no process holds the job lease/);
+	});
+});
+
+test("a present pane seals only after the grace, and only while the shell owns the foreground", { skip: !hasLsof && "lsof is not installed" }, async (t) => {
+	await withPane("w1:p1", async () => {
+		const app = await commandHarness(t, { run: () => success() });
+		const { id } = (await app.run({ action: "start", command: "true", access: "read" })).details as { id: string };
+		// Within the grace a slow shell may still execute the runner line; the job stays starting.
+		const early = await app.run({ action: "read", id });
+		assert.equal((early.details as { status: { state: string } }).status.state, "starting");
+		const now = Date.now();
+		t.mock.method(Date, "now", () => now + 11_000);
+		const read = await app.run({ action: "read", id });
+		assert.match(read.content[0].text, /failed to start: the command runner never started/);
+	});
+});
+
+test("job state reads refuse a named pipe or symlink without blocking or following it", async (t) => {
+	const fifo = await job(t, "true", []);
+	execFileSync("mkfifo", [join(fifo.directory, "status.json")]);
+	await assert.rejects(jobStatus(fifo), /not a regular file/);
+	const linked = await job(t, "true", []);
+	const { symlink } = await import("node:fs/promises");
+	await writeFile(join(linked.directory, "elsewhere.json"), JSON.stringify({ token: linked.token, code: 0, signal: null, timedOut: false }));
+	await symlink(join(linked.directory, "elsewhere.json"), join(linked.directory, "status.json"));
+	await assert.rejects(jobStatus(linked), /ELOOP/);
+});
+test("the runner exits without spawning when its launch is sealed", async (t) => {
+	const sealed = await job(t, "true", []);
+	await rm(join(sealed.directory, "launch.json"));
+	await runRunner(sealed.directory);
+	await assert.rejects(readFile(join(sealed.directory, "started.json"), "utf8"), /ENOENT/);
+	await assert.rejects(readFile(join(sealed.directory, "status.json"), "utf8"), /ENOENT/);
+});
+
+test("a new session runtime restores a sealed write job without activity", { skip: !hasLsof && "lsof is not installed" }, async (t) => {
+	await withPane("w1:p1", async () => {
+		const first = await commandHarness(t, { run: () => success() });
+		const { id } = (await first.run({ action: "start", command: "true", access: "write" })).details as { id: string };
+		const now = Date.now();
+		t.mock.method(Date, "now", () => now + 11_000);
+		await first.run({ action: "read", id });
+		assert.deepEqual(first.events.at(-1), [CHECKOUT_ACTIVITY_END, { jobId: id }]);
+		// A replaced runtime: a new registration with the same agent directory and Herdr state.
+		const events: Array<[string, unknown]> = [];
+		let execute: ((...args: any[]) => Promise<any>) | undefined;
+		let prepare: ((value: unknown) => unknown) | undefined;
+		const handlers = new Map<string, (...args: any[]) => any>();
+		herdrCommandExtension({ ...(first.api as object),
+			on(event: string, handler: (...args: any[]) => any) { handlers.set(event, handler); },
+			events: { emit: (channel: string, data: unknown) => events.push([channel, data]), on: () => () => {} },
+			registerTool(tool: { execute: typeof execute; prepareArguments: typeof prepare }) { execute = tool.execute; prepare = tool.prepareArguments; },
+		} as unknown as ExtensionAPI, { agentDir: first.agentDir });
+		await handlers.get("session_start")!({}, first.ctx);
+		// A sealed job can never write again, so it restores without checkout activity.
+		assert.deepEqual(events, []);
+		const read = await execute!("call", prepare!({ action: "read", id }), undefined, undefined, first.ctx);
+		assert.match(read.content[0].text, /failed to start: the command runner never started/);
+		const stopped = await execute!("call", prepare!({ action: "stop", id }), undefined, undefined, first.ctx);
+		assert.match(stopped.content[0].text, /no process holds the job lease/);
 	});
 });

@@ -1494,8 +1494,59 @@ test("conflict resolution fails closed on ambiguous, cross-target, and second-re
 		],
 		system: "policy", select: (choices) => choices[0],
 	}, async ({ memoryDir, tool, ctx }) => {
-		await assert.rejects(() => tool.execute("second-review", { action: "add", content: "new" }, undefined, undefined, ctx), /proposed replacement conflicts/);
+		await assert.rejects(() => tool.execute("second-review", { action: "add", content: "new" }, undefined, undefined, ctx), /still conflicts with SYSTEM\.md: "policy"/);
 		assert.equal(await readFile(join(memoryDir, "MEMORY.md"), "utf8"), "existing");
+	});
+});
+test("an approved merge survives a re-review that only overlaps the replaced entry", async () => {
+	await withReviewFixture({
+		memory: "existing preference",
+		responses: [
+			JSON.stringify({ verdict: "overlap", source: "memory", evidence: "existing preference", proposedMerge: "one merged preference", explanation: "Overlap." }),
+			JSON.stringify({ verdict: "overlap", source: "memory", evidence: "existing preference", explanation: "Repeats the entry being replaced." }),
+		],
+		select: (choices) => choices[0],
+	}, async ({ memoryDir, tool, ctx, calls }) => {
+		await tool.execute("merge-self-overlap", { action: "add", content: "candidate preference" }, undefined, undefined, ctx);
+		assert.equal(await readFile(join(memoryDir, "MEMORY.md"), "utf8"), "one merged preference");
+		// The re-review sees the real replacement against unchanged sources, not an add against staged removal.
+		const followUp = JSON.parse(calls[1]!.context.messages[0]!.content) as { mutation: { action: string; old_text?: string }; sources: { memory: string[] } };
+		assert.equal(followUp.mutation.action, "replace");
+		assert.equal(followUp.mutation.old_text, "existing preference");
+		assert.deepEqual(followUp.sources.memory, ["existing preference"]);
+	});
+});
+
+test("a re-review conflict with a retained entry names the conflict and blocks the write", async () => {
+	await withReviewFixture({
+		memory: "entry one\n§\nentry two",
+		responses: [
+			JSON.stringify({ verdict: "overlap", source: "memory", evidence: "entry one", proposedMerge: "merged entry", explanation: "Overlap." }),
+			JSON.stringify({ verdict: "overlap", source: "memory", evidence: "entry two", explanation: "Also overlaps a retained entry." }),
+		],
+		select: (choices) => choices[0],
+	}, async ({ memoryDir, tool, ctx }) => {
+		await assert.rejects(
+			() => tool.execute("retained-conflict", { action: "add", content: "new" }, undefined, undefined, ctx),
+			/still conflicts with another MEMORY entry: "entry two"/,
+		);
+		assert.equal(await readFile(join(memoryDir, "MEMORY.md"), "utf8"), "entry one\n§\nentry two");
+	});
+});
+
+test("the replacement re-review tells the reviewer that repeating old_text is expected", async () => {
+	await withReviewFixture({
+		memory: "existing preference",
+		responses: [
+			JSON.stringify({ verdict: "overlap", source: "memory", evidence: "existing preference", proposedMerge: "one merged preference", explanation: "Overlap." }),
+			JSON.stringify({ verdict: "distinct", explanation: "Distinct durable fact." }),
+		],
+		select: (choices) => choices[0],
+	}, async ({ tool, ctx, calls }) => {
+		await tool.execute("replace-note", { action: "add", content: "candidate preference" }, undefined, undefined, ctx);
+		// The initial add review carries no removal note; the replacement re-review does.
+		assert.doesNotMatch(calls[0]!.context.systemPrompt, /repeats that operation's old_text/);
+		assert.match(calls[1]!.context.systemPrompt, /repeats that operation's old_text is expected and is not a conflict/);
 	});
 });
 
