@@ -103,6 +103,11 @@ Main uses `herdr_command` for a command that runs longer than a tool call should
 `command` is one executable and `args` is its argument list. No shell parses them. To use a shell, name the shell, for example `bash` with `["-lc", "make test"]`. `repo` selects a child repository of the Pi working directory. `cwd` selects a directory inside `repo`, or inside the Pi working directory without `repo`.
 
 A small runner script starts the command without a shell and saves its exit code or signal in a private file. Pane output is untrusted terminal text. The tool never reads the exit status from the screen, because a command can print any text.
+The runner starts with the Node binary of the running Pi. An upgrade can remove that binary. The pane shell then resolves `node` from its PATH.
+
+The shell can fail to execute the runner. `read` then seals the job as failed after a 10-second grace. It moves `launch.json` aside, so a late runner exits before spawning. It requires two empty lease scans and saves a terminal status. A sealed job releases its write activity; `stop` still closes its pane.
+
+A named pipe or symlink in job state is refused. The read does not block or follow it. The file stays for inspection.
 
 Set `access` to `write` when the command can change files, Git state, or external resources. A write job blocks direct `pi-subagent` writers in its checkout until `stop` proves that the job ended. Nothing enforces `read`.
 
