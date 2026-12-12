@@ -305,3 +305,38 @@ test("job state reads refuse a named pipe or symlink without blocking or followi
 	await symlink(join(linked.directory, "elsewhere.json"), join(linked.directory, "status.json"));
 	await assert.rejects(jobStatus(linked), /ELOOP/);
 });
+test("the runner exits without spawning when its launch is sealed", async (t) => {
+	const sealed = await job(t, "true", []);
+	await rm(join(sealed.directory, "launch.json"));
+	await runRunner(sealed.directory);
+	await assert.rejects(readFile(join(sealed.directory, "started.json"), "utf8"), /ENOENT/);
+	await assert.rejects(readFile(join(sealed.directory, "status.json"), "utf8"), /ENOENT/);
+});
+
+test("a new session runtime restores a sealed write job without activity", { skip: !hasLsof && "lsof is not installed" }, async (t) => {
+	await withPane("w1:p1", async () => {
+		const first = await commandHarness(t, { run: () => success() });
+		const { id } = (await first.run({ action: "start", command: "true", access: "write" })).details as { id: string };
+		const now = Date.now();
+		t.mock.method(Date, "now", () => now + 11_000);
+		await first.run({ action: "read", id });
+		assert.deepEqual(first.events.at(-1), [CHECKOUT_ACTIVITY_END, { jobId: id }]);
+		// A replaced runtime: a new registration with the same agent directory and Herdr state.
+		const events: Array<[string, unknown]> = [];
+		let execute: ((...args: any[]) => Promise<any>) | undefined;
+		let prepare: ((value: unknown) => unknown) | undefined;
+		const handlers = new Map<string, (...args: any[]) => any>();
+		herdrCommandExtension({ ...(first.api as object),
+			on(event: string, handler: (...args: any[]) => any) { handlers.set(event, handler); },
+			events: { emit: (channel: string, data: unknown) => events.push([channel, data]), on: () => () => {} },
+			registerTool(tool: { execute: typeof execute; prepareArguments: typeof prepare }) { execute = tool.execute; prepare = tool.prepareArguments; },
+		} as unknown as ExtensionAPI, { agentDir: first.agentDir });
+		await handlers.get("session_start")!({}, first.ctx);
+		// A sealed job can never write again, so it restores without checkout activity.
+		assert.deepEqual(events, []);
+		const read = await execute!("call", prepare!({ action: "read", id }), undefined, undefined, first.ctx);
+		assert.match(read.content[0].text, /failed to start: the command runner never started/);
+		const stopped = await execute!("call", prepare!({ action: "stop", id }), undefined, undefined, first.ctx);
+		assert.match(stopped.content[0].text, /no process holds the job lease/);
+	});
+});

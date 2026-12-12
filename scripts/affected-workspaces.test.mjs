@@ -38,3 +38,30 @@ test("external dependencies do not create workspace edges", () => {
 		{ name: "@hcflabs/b", dir: "packages/b", deps: ["@hcflabs/a"] }];
 	assert.deepEqual(selectAffected(["packages/a/src/index.ts"], withExternal), ["@hcflabs/a", "@hcflabs/b"]);
 });
+test("changedFilesSince lists both sides of a rename", async () => {
+	const { mkdtemp, rm, writeFile, mkdir } = await import("node:fs/promises");
+	const { execFileSync } = await import("node:child_process");
+	const { tmpdir } = await import("node:os");
+	const { join } = await import("node:path");
+	const { changedFilesSince } = await import("./affected-workspaces.mjs");
+	const root = await mkdtemp(join(tmpdir(), "affected-rename-"));
+	try {
+		const git = (args) => execFileSync("git", args, { cwd: root, encoding: "utf8" });
+		git(["init", "-q"]);
+		git(["config", "user.email", "t@example.test"]);
+		git(["config", "user.name", "T"]);
+		await mkdir(join(root, "packages", "a"), { recursive: true });
+		await writeFile(join(root, "packages", "a", "f.ts"), "x");
+		git(["add", "."]);
+		git(["commit", "-qm", "base"]);
+		const base = git(["rev-parse", "HEAD"]).trim();
+		await mkdir(join(root, "website"), { recursive: true });
+		git(["mv", "packages/a/f.ts", "website/f.ts"]);
+		git(["commit", "-qm", "move"]);
+		const files = changedFilesSince(base, root);
+		assert.ok(files.includes("packages/a/f.ts"), "the rename source must stay selected");
+		assert.ok(files.includes("website/f.ts"));
+	} finally {
+		await rm(root, { recursive: true, force: true });
+	}
+});

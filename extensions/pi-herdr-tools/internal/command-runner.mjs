@@ -22,13 +22,24 @@ function save(name, value) {
 	renameSync(temporary, path);
 }
 
-const launch = JSON.parse(readFileSync(join(directory, "launch.json"), "utf8"));
+// Hold the lease before reading the launch. A seal moves launch.json aside and then scans the lease,
+// so any runner that can still spawn is visible to the scan, and a sealed launch stops a late runner.
+const lease = openSync(join(directory, "process.lease"), "r");
+let launch;
+try {
+	launch = JSON.parse(readFileSync(join(directory, "launch.json"), "utf8"));
+} catch (error) {
+	if (error.code === "ENOENT") {
+		console.error(`herdr_command: the launch for ${directory} is sealed or missing; no command runs.`);
+		process.exit(0);
+	}
+	throw error;
+}
 let group;
 try {
 	const pgid = Number(execFileSync("ps", ["-o", "pgid=", "-p", String(process.pid)], { encoding: "utf8" }).trim());
 	if (pgid === process.pid) group = pgid;
 } catch { /* Without ps, the lease is the only process evidence. */ }
-const lease = openSync(join(directory, "process.lease"), "r");
 let timedOut = false;
 let finished = false;
 let killTimer;

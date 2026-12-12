@@ -189,11 +189,11 @@ export function hasHerdrErrorCode(result: Pick<HerdrExecResult, "stdout" | "stde
 }
 
 /** Lock a Herdr worktree checkout path while mutating it via the Herdr CLI. */
-export async function withWorktreeLock<T>(checkout: string, operation: () => Promise<T>): Promise<T> {
+export async function withWorktreeLock<T>(checkout: string, operation: () => Promise<T>, options: { update?: number; stale?: number } = {}): Promise<T> {
 	let compromised: Error | undefined;
 	// Synchronous heartbeats cannot remain in flight when release removes the lock. A compromised
 	// heartbeat must surface as an operation error, never as an unhandled exit or a release of a lock we no longer own.
-	const release = lockSync(checkout, { onCompromised: (error) => { compromised = error; } });
+	const release = lockSync(checkout, { ...options, onCompromised: (error) => { compromised = error; } });
 	try {
 		const result = await operation();
 		if (compromised) throw compromised;

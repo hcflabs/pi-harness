@@ -444,6 +444,8 @@ export default function herdrCommandExtension(pi: ExtensionAPI, options: { agent
 				job.uncertain = herdrCommandFailure(["pane", "run", paneId], ran);
 				throw new Error(`herdr_command could not confirm the start of job ${id} in pane ${paneId}: ${job.uncertain}. Use read, then stop, for this job.`);
 			}
+			// The grace measures from actual submission, not from before the shell-readiness wait.
+			job.dispatchedAt = Date.now();
 			const text = `Started job ${id} in pane ${paneId} (cwd ${cwd}, access ${job.access}). Use herdr_command read with this id to check it; read never waits. Use stop to end the job and close its pane.`;
 			return { content: [{ type: "text" as const, text }], details: { id, paneId, cwd, access: job.access } };
 		},

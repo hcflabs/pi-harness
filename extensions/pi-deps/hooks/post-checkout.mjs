@@ -2,7 +2,7 @@
 // pi-deps-managed-hook
 
 import { spawn, spawnSync } from "node:child_process";
-import { mkdirSync, openSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, lstatSync, mkdirSync, openSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -100,12 +100,32 @@ try {
 		throw new Error(`Cannot locate checkout root: ${(git.stderr || "").trim() || `exit code ${git.status}`}`);
 	}
 	// Extension state lives under the checkout, never inside Git internals.
-	const stateDir = join(git.stdout.trim(), ".context", "pi-harness", "pi-deps");
+	const root = git.stdout.trim();
+	const stateDir = join(root, ".context", "pi-harness", "pi-deps");
 	const statusPath = join(stateDir, "status.json");
 	if (commands.length === 0) {
 		rmSync(statusPath, { force: true }); // stale outcome from an earlier run
 		process.exit(0);
 	}
+	// Refuse a symlinked state path: it can redirect writes outside the checkout.
+	for (const path of [join(root, ".context"), join(root, ".context", "pi-harness"), stateDir, statusPath]) {
+		let info;
+		try { info = lstatSync(path); } catch (error) { if (error.code !== "ENOENT") throw error; }
+		if (info?.isSymbolicLink()) throw new Error(`Unsafe state path is preserved: ${path}`);
+	}
+	// Keep generated state out of git status without touching tracked files.
+	try {
+		const common = spawnSync("git", ["rev-parse", "--git-common-dir"], { encoding: "utf8" });
+		if (common.status === 0) {
+			const infoDir = join(common.stdout.trim(), "info");
+			const exclude = join(infoDir, "exclude");
+			const lines = existsSync(exclude) ? readFileSync(exclude, "utf8").split("\n").filter((line) => line.trim()) : [];
+			if (!lines.some((line) => line.trim() === ".context/")) {
+				mkdirSync(infoDir, { recursive: true });
+				writeFileSync(exclude, `${lines.length ? `${lines.join("\n")}\n` : ""}.context/\n`);
+			}
+		}
+	} catch { /* The exclude is a convenience; state still works without it. */ }
 	mkdirSync(stateDir, { recursive: true });
 	writeStatus(stateDir, { state: "running" });
 	const log = openSync(join(stateDir, "install.log"), "a");

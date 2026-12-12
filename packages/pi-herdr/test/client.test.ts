@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { awaitShellPrompt, createHerdrClient, startPiAgent, type HerdrExecResult } from "../src/index.ts";
+import { awaitShellPrompt, createHerdrClient, startPiAgent, withWorktreeLock, type HerdrExecResult } from "../src/index.ts";
 
 test("createHerdrClient copies caller args and forwards to executor", async () => {
 	const args = Object.freeze(["agent", "list"]);
@@ -250,4 +250,27 @@ test("startPiAgent rejects malformed launch input before execution", async () =>
 		onPaneBusy: async () => " ",
 	}), /pane returned by onPaneBusy must be a non-empty string/);
 	assert.equal(starts, 1);
+});
+test("withWorktreeLock surfaces a compromised lock, aggregates failures, and releases only an owned lock", async (t) => {
+	const { mkdtemp, rm } = await import("node:fs/promises");
+	const { existsSync } = await import("node:fs");
+	const { tmpdir } = await import("node:os");
+	const { join } = await import("node:path");
+	const { setTimeout: delay } = await import("node:timers/promises");
+	const checkout = await mkdtemp(join(tmpdir(), "pi-herdr-lock-"));
+	t.after(() => rm(checkout, { recursive: true, force: true }));
+	const lockPath = `${checkout}.lock`;
+	const steal = async () => { await rm(lockPath, { recursive: true, force: true }); await delay(1500); };
+
+	// A lost heartbeat surfaces as an operation error, and the lost lock is not released.
+	await assert.rejects(withWorktreeLock(checkout, async () => { await steal(); return "done"; }, { update: 100, stale: 500 }),
+		(error: unknown) => (error as NodeJS.ErrnoException).code === "ECOMPROMISED");
+
+	// An operation failure during a lost heartbeat reports both errors.
+	await assert.rejects(withWorktreeLock(checkout, async () => { await steal(); throw new Error("operation failed"); }, { update: 100, stale: 500 }),
+		(error: unknown) => error instanceof AggregateError && error.errors.length === 2);
+
+	// A successful operation releases its own lock.
+	assert.equal(await withWorktreeLock(checkout, async () => "ok", { update: 100, stale: 500 }), "ok");
+	assert.equal(existsSync(lockPath), false);
 });

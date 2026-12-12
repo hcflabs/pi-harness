@@ -60,9 +60,10 @@ export function selectAffected(changedFiles, manifests) {
 /** Changed files between a base revision and HEAD, including uncommitted working-tree changes. */
 export function changedFilesSince(base, root = process.cwd()) {
 	const git = (args) => execFileSync("git", args, { cwd: root, encoding: "utf8" });
-	const committed = git(["diff", "--name-only", base, "HEAD"]).split("\n").filter(Boolean);
+	// --no-renames lists both sides of a rename, so a file moved out of a workspace still selects it.
+	const committed = git(["diff", "--name-only", "--no-renames", base, "HEAD"]).split("\n").filter(Boolean);
 	const working = git(["status", "--porcelain"]).split("\n").filter(Boolean)
-		.map((line) => line.slice(3).replace(/^"|"$/g, "").split(" -> ").pop());
+		.flatMap((line) => line.slice(3).replace(/^"|"$/g, "").split(" -> "));
 	return [...new Set([...committed, ...working])];
 }
 

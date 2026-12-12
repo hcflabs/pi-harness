@@ -45,7 +45,7 @@ Only tools that run `post-checkout` prepare dependencies. `git worktree add --no
 
 ## State and storage
 
-Results go to `<worktree>/.context/pi-harness/pi-deps/status.json`; command output goes to adjacent `install.log`. A symlinked state path is unsafe: Pi preserves it, reports an unreadable status, and stops the watch.
+Results go to `<worktree>/.context/pi-harness/pi-deps/status.json`; command output goes to adjacent `install.log`. The hook adds `.context/` to the local Git exclude, so the state stays out of `git status`. A symlinked state path is unsafe: the hook refuses to write it, and the watcher preserves it, reports an unreadable status, and stops.
 
 The first Pi TUI session to report the result removes the status file. RPC, JSON, and print sessions neither show nor consume it. Non-Pi consumers must read it themselves.
 
