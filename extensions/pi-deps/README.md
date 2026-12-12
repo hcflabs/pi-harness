@@ -29,9 +29,9 @@ After package updates, run `/deps` twice in each opted-in repository to replace 
 
 `/deps` without `repo` in a parent directory changes nothing. It fails, names the `repo` argument, and lists up to 10 repos that it found below the working directory. The search has limits for depth, directory count, and time. The message says when more repos may exist.
 
-A session in a parent directory has no Git directory. It watches no install at start. When `/deps <repo>` enables a repo in such a session, Pi reads the status file in the Git directory of that repo one time. If an install is running, Pi shows the progress until it ends. If there is no status file, the watch ends.
+A session in a parent directory has no checkout root. It watches no install at start. When `/deps <repo>` enables a repo in such a session, Pi reads the status file under that repo's `.context/pi-harness/pi-deps` one time. If an install is running, Pi shows the progress until it ends. If there is no status file, the watch ends.
 
-The watch covers only the selected checkout. It does not cover a worktree that Git creates later, because that worktree has its own Git directory. Open Pi in the new worktree to see its progress. A session that starts in a repository keeps watching its own checkout when you run `/deps <repo>`.
+The watch covers only the selected checkout. It does not cover a worktree that Git creates later, because that worktree keeps its own state under its own `.context` directory. Open Pi in the new worktree to see its progress. A session that starts in a repository keeps watching its own checkout when you run `/deps <repo>`.
 
 ## Flow
 
@@ -45,7 +45,7 @@ Only tools that run `post-checkout` prepare dependencies. `git worktree add --no
 
 ## State and storage
 
-Results go to `<worktree gitdir>/pi-deps/status.json`; command output goes to adjacent `install.log`.
+Results go to `<worktree>/.context/pi-harness/pi-deps/status.json`; command output goes to adjacent `install.log`. A symlinked state path is unsafe: Pi preserves it, reports an unreadable status, and stops the watch.
 
 The first Pi TUI session to report the result removes the status file. RPC, JSON, and print sessions neither show nor consume it. Non-Pi consumers must read it themselves.
 
@@ -69,7 +69,7 @@ If the watcher cannot read the status file, it stops and shows one warning with 
 
 Closing Pi stops its watcher and animation, but does not cancel the installer or consume its pending result.
 
-For failures, including missing executables, examine `<worktree gitdir>/pi-deps/install.log` for command output and `pi-deps:` messages. The log remains after status removal.
+For failures, including missing executables, examine `<worktree>/.context/pi-harness/pi-deps/install.log` for command output and `pi-deps:` messages. The log remains after status removal.
 
 ### Package managers
 

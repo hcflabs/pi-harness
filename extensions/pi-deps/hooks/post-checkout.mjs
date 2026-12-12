@@ -94,12 +94,13 @@ function installCommands() {
 
 try {
 	const commands = installCommands();
-	const git = spawnSync("git", ["rev-parse", "--path-format=absolute", "--git-dir"], { encoding: "utf8" });
-	if (git.error) throw new Error(`Cannot locate Git directory: ${git.error.message}`);
+	const git = spawnSync("git", ["rev-parse", "--show-toplevel"], { encoding: "utf8" });
+	if (git.error) throw new Error(`Cannot locate checkout root: ${git.error.message}`);
 	if (git.status !== 0) {
-		throw new Error(`Cannot locate Git directory: ${(git.stderr || "").trim() || `exit code ${git.status}`}`);
+		throw new Error(`Cannot locate checkout root: ${(git.stderr || "").trim() || `exit code ${git.status}`}`);
 	}
-	const stateDir = join(git.stdout.trim(), "pi-deps");
+	// Extension state lives under the checkout, never inside Git internals.
+	const stateDir = join(git.stdout.trim(), ".context", "pi-harness", "pi-deps");
 	const statusPath = join(stateDir, "status.json");
 	if (commands.length === 0) {
 		rmSync(statusPath, { force: true }); // stale outcome from an earlier run

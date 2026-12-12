@@ -24,6 +24,7 @@ test("rejects Yarn Classic before creating installer state", () => {
 		assert.notEqual(result.status, 0, result.stderr);
 		assert.match(result.stderr, /Yarn Classic 1\.x is not supported/);
 		assert.equal(existsSync(join(root, ".git", "pi-deps")), false);
+		assert.equal(existsSync(join(root, ".context", "pi-harness", "pi-deps")), false);
 	} finally {
 		rmSync(root, { recursive: true, force: true });
 	}
