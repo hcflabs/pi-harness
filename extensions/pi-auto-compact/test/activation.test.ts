@@ -336,7 +336,6 @@ test("routes only auto compaction, carries file operations, and tries profile fa
 
 	const commands = new Map<string, Command>();
 	const handlers = loadExtension(commands);
-	const authModels: string[] = [];
 	const notices: string[] = [];
 	let compactions = 0;
 	let autoInstructions: string | undefined;
@@ -351,13 +350,11 @@ test("routes only auto compaction, carries file operations, and tries profile fa
 		scopedModels: [],
 		modelRegistry: {
 			getAvailable: () => [
-				{ provider: "primary", id: "model", input: ["text"] },
-				{ provider: "fallback", id: "model", input: ["text"] },
+				{ provider: "primary", id: "model", input: ["text"], api: "openai-completions" },
+				{ provider: "fallback", id: "model", input: ["text"], api: "openai-completions" },
 			],
-			getApiKeyAndHeaders: async (model: { provider: string }) => {
-				authModels.push(model.provider);
-				return { ok: false, error: "missing" };
-			},
+			// Credentials resolve at request time; both routes fail there, before the session model.
+			streamSimple: () => { throw new Error("missing credentials"); },
 		},
 		ui: { notify: (message: string) => notices.push(message) },
 	} as unknown as ExtensionContext;
@@ -379,7 +376,15 @@ test("routes only auto compaction, carries file operations, and tries profile fa
 		type: "session_before_compact",
 		reason: "manual",
 		signal: new AbortController().signal,
-		preparation: { fileOps },
+		preparation: {
+			firstKeptEntryId: "kept",
+			messagesToSummarize: [{ role: "user", content: "hello", timestamp: Date.now() }],
+			turnPrefixMessages: [],
+			isSplitTurn: false,
+			tokensBefore: 10,
+			fileOps,
+			settings: { enabled: true, reserveTokens: 1_000, keepRecentTokens: 100 },
+		},
 		branchEntries: [
 			{ type: "compaction", details: { readFiles: ["stale-read.ts"], modifiedFiles: ["stale-edit.ts"] } },
 			{ type: "message" },
@@ -388,7 +393,6 @@ test("routes only auto compaction, carries file operations, and tries profile fa
 	};
 	// Manual /compact remains native even while auto compaction is pending.
 	assert.equal(await handlers.get("session_before_compact")?.(compactionEvent as never, ctx), undefined);
-	assert.deepEqual(authModels, []);
 	assert.deepEqual([...fileOps.read], ["current-read.ts"]);
 	assert.deepEqual([...fileOps.edited], ["current-edit.ts"]);
 
@@ -396,7 +400,6 @@ test("routes only auto compaction, carries file operations, and tries profile fa
 		...compactionEvent,
 		customInstructions: autoInstructions,
 	} as never, ctx), undefined);
-	assert.deepEqual(authModels, ["primary", "fallback"]);
 	assert.deepEqual([...fileOps.read], ["current-read.ts", "prior-read.ts"]);
 	assert.deepEqual([...fileOps.edited], ["current-edit.ts", "prior-edit.ts"]);
 	assert.deepEqual(notices, ["Configured task model routes failed (Error); using current session model."]);
@@ -437,7 +440,6 @@ test("uses profile fallback and passes its thinking level to compaction", async 
 		thinkingLevelMap: { max: "high" },
 		compat: { supportsFinishReason: true, thinkingFormat: "openai" },
 	};
-	const authModels: string[] = [];
 	const ctx = {
 		cwd: tempRoot,
 		isProjectTrusted: () => true,
@@ -451,14 +453,10 @@ test("uses profile fallback and passes its thinking level to compaction", async 
 				{ provider: "primary", id: "model", input: ["text"] },
 				model,
 			],
-			getApiKeyAndHeaders: async (candidate: { provider: string }) => {
-				authModels.push(candidate.provider);
-				return candidate.provider === "primary"
-					? { ok: false, error: "missing" }
-					: { ok: true, apiKey: "test-key" };
-			},
 			// Configured routes go through the registry, which routes virtual models to a physical one.
 			streamSimple: (requested: { provider: string }, _context: unknown, options: { reasoning?: unknown }) => {
+				// The primary route fails at request time; the fallback route succeeds.
+				if (requested.provider === "primary") throw new Error("missing credentials");
 				streamed.push({ provider: requested.provider, reasoning: options.reasoning });
 				return { result: async () => ({ role: "assistant", content: [{ type: "text", text: "summary" }],
 					api: "openai-completions", provider: requested.provider, model: "model", stopReason: "stop", timestamp: 1,
@@ -492,7 +490,6 @@ test("uses profile fallback and passes its thinking level to compaction", async 
 	} as never, ctx) as { compaction?: { summary?: string } } | undefined;
 
 	assert.equal(result?.compaction?.summary, "summary");
-	assert.deepEqual(authModels, ["primary", "provider"]);
 	assert.deepEqual(streamed, [{ provider: "provider", reasoning: "max" }]);
 	let status = "";
 	ctx.ui.notify = (message) => { status = message; };
@@ -673,7 +670,7 @@ test("ineligible reads stay intact and branch changes discard pending boundary d
 		const notices: string[] = [];
 		const ctx = { cwd: tempRoot, model, sessionManager: sm, isProjectTrusted: () => true,
 			getContextUsage: () => ({ tokens: null, contextWindow: model.contextWindow, percent: null }),
-			modelRegistry: { getAvailable: () => [], getApiKeyAndHeaders: () => {
+			modelRegistry: { getAvailable: () => [], streamSimple: () => {
 				if (scenario === "switched branch") sm.branch(oldId);
 				throw new Error("no model");
 			} },
