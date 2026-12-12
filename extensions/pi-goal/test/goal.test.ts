@@ -19,6 +19,7 @@ function harness(options: { hasUI?: boolean; before?: Handler; after?: (session:
 	const manager = SessionManager.inMemory("/repo");
 	manager.appendMessage({ role: "user", content: [{ type: "text", text: "Pursue the goal." }], timestamp: Date.now() });
 	const handlers = new Map<string, Function[]>();
+	const eventListeners = new Map<string, Array<(data: unknown) => void>>();
 	let tool!: ToolDefinition;
 	let command!: (args: string, ctx: ExtensionCommandContext) => Promise<void>;
 	const notifications: string[] = [];
@@ -33,6 +34,10 @@ function harness(options: { hasUI?: boolean; before?: Handler; after?: (session:
 		registerTool(registered: ToolDefinition) { tool = registered; },
 		registerCommand(_name: string, registered: { handler: typeof command }) { command = registered.handler; },
 		appendEntry: (customType: string, data: unknown) => host.sessionManager.appendCustomEntry(customType, data),
+		events: {
+			emit: (name: string, data: unknown) => { for (const listener of eventListeners.get(name) ?? []) listener(data); },
+			on: (name: string, listener: (data: unknown) => void) => { eventListeners.set(name, [...(eventListeners.get(name) ?? []), listener]); },
+		},
 	} as unknown as ExtensionAPI);
 	const settleExtension = (path: string, handler: Handler) => ({ path, handlers: new Map([["agent_before_settle", [handler]]]) });
 	const runner = Object.assign(Object.create(ExtensionRunner.prototype), {
@@ -58,6 +63,7 @@ function harness(options: { hasUI?: boolean; before?: Handler; after?: (session:
 	} as never);
 	return {
 		manager, host, ctx, tool, notifications, status, handlers, assistant,
+		onEvent: (name: string, listener: (data: unknown) => void) => { eventListeners.set(name, [...(eventListeners.get(name) ?? []), listener]); },
 		command: (args: string) => command(args, ctx as ExtensionCommandContext),
 		emit: (type: string, event: object = {}) => runner.emit({ type, ...event }),
 		/** Run the tool as the model would, recording the call and its successful result on the branch. */
@@ -234,6 +240,25 @@ test("continuation stops at the maximum count until the next user prompt", async
 	h.manager.appendMessage({ role: "user", content: [{ type: "text", text: "Keep going." }], timestamp: Date.now() });
 	h.work(MAX_CONTINUATIONS);
 	assert.equal(await h.settle(), true);
+});
+test("a pending delegated result replaces the goal continuation turn", async () => {
+	const h = harness();
+	await h.call({ action: "create", objective: "Ship" });
+	h.work(0);
+	let pending = true;
+	h.onEvent("pi-subagent:pending-result", (data) => {
+		const query = data as { sessionId: string; pending: boolean };
+		assert.equal(query.sessionId, h.manager.getSessionId());
+		query.pending = pending;
+	});
+	// The owed delivery takes the turn; the goal does not continue over it.
+	assert.equal(await h.settle(), false);
+	assert.equal(h.continuations().length, 0);
+	// Once no delivery is owed, the goal continues normally.
+	pending = false;
+	h.work(1);
+	assert.equal(await h.settle(), true);
+	assert.equal(h.continuations().length, 1);
 });
 
 test("the continuation cap counts across goals completed and recreated in automatic turns", async () => {

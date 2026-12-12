@@ -724,7 +724,7 @@ test("Role launch resolves call, Role, then Model Task routes", async (t) => {
 	assert.deepEqual(launch.missingSkills, []);
 	assert.deepEqual(launch.args.slice(0, 5), [
 		"--no-session", "--no-extensions", "--no-skills",
-		"--exclude-tools", "delegate_task,ask_question,subagent_status,subagent_resume,subagent_stage,subagent_integrate,subagent_abort,herdr_handoff,herdr_command",
+		"--exclude-tools", "delegate_task,ask_question,subagent_status,subagent_resume,subagent_stage,subagent_integrate,subagent_abort,herdr_handoff,herdr_command,tool_search",
 	]);
 	assert.deepEqual(valuesAfter(launch.args, "--extension").slice(0, 2), ["/roles/reviewer.ts", "/caller/adapter.ts"]);
 	const extensionArgs = valuesAfter(launch.args, "--extension");
@@ -741,7 +741,7 @@ test("Role launch resolves call, Role, then Model Task routes", async (t) => {
 		"You are a delegated Pi Subagent, not Main. Execute the assigned Role and task directly. Main-only delegation rules do not apply. Recursive delegation is unavailable; do not seek or invoke delegation tools.\n\nReview only the requested change.",
 	);
 
-	assert.equal(valueAfter(launch.args, "--exclude-tools"), "delegate_task,ask_question,subagent_status,subagent_resume,subagent_stage,subagent_integrate,subagent_abort,herdr_handoff,herdr_command");
+	assert.equal(valueAfter(launch.args, "--exclude-tools"), "delegate_task,ask_question,subagent_status,subagent_resume,subagent_stage,subagent_integrate,subagent_abort,herdr_handoff,herdr_command,tool_search");
 
 	const missingRole = { ...role, skills: [...role.skills, "missing"] };
 	assert.throws(

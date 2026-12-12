@@ -40,7 +40,7 @@ When the goal has no deliverables, `complete` needs one evidence item with deliv
 2. When the agent stops, Pi Goal checks the stop limits. If no limit applies, it adds a hidden continuation with the same goal context.
 3. The agent continues in the same run. A successful `complete` or `drop` ends the loop.
 
-Pi Goal does not add a continuation when another extension already continues the same stop. One continuation request then serves both extensions.
+Pi Goal does not add a continuation when another extension already continues the same stop. One continuation request then serves both extensions. It also yields when `pi-subagent` still owes this session a delegated result delivery, so the result takes the turn instead of a continuation.
 
 ## State and storage
 
