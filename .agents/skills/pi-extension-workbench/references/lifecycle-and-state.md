@@ -34,9 +34,12 @@ Example paths below are relative to `examples/extensions/`.
   and notification are not interchangeable. Input transformation must account
   for steering (`streamingBehavior`) without slow preprocessing.
 - Prefer structured `systemPromptOptions` changes. Full prompt replacement can
-  change cache behavior. `context` excludes system/tool messages;
-  `context_with_system` owns the full request transcript and must preserve a
-  leading system message. Do not accidentally mutate stored history.
+  change cache behavior. Since Pi 1.9 the prompt carries a `model` section that
+  names the model it is sent to, and `ctx.getSystemPrompt()` follows model
+  switches (Pi 1.10); replay a captured prompt only under the same model.
+  `context` excludes system/tool messages; `context_with_system` owns the full
+  request transcript and must preserve a leading system message. Do not
+  accidentally mutate stored history.
 - Since Pi 1.8, `session_before_tree` `preparation.entriesToSummarize` includes
   the selected user or custom message, and `preparation.commonAncestorId` is its
   parent. Do not add that message again.

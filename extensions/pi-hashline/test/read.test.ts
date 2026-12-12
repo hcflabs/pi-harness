@@ -81,3 +81,12 @@ test("read rejects a stale anchor offset", async (t) => {
 		(error: unknown) => error instanceof HashlineError && error.code === "E_STALE_ANCHOR",
 	);
 });
+
+test("read accepts a numeric string offset and limit as line numbers", async (t) => {
+	const directory = await workspace(t);
+	await fixture(directory, "a.ts", "one\ntwo\nthree\n");
+	const store = new AnchorStore();
+	const tool = createAnchoredReadTool(store);
+	const result = await runTool(tool, { path: "a.ts", offset: "2", limit: "1" }, directory);
+	assert.match(textOf(result), /^[a-z]{5}│two\n/);
+});
