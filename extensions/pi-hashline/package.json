@@ -1,6 +1,6 @@
 {
   "name": "@hcflabs/pi-hashline",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "description": "Anchor-addressed file edits for Pi: read serves a 5-letter anchor for every line, and replace or insert refuses stale anchors.",
   "keywords": [
     "pi-package",

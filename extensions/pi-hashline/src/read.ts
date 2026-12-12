@@ -14,6 +14,12 @@ const readSchema = Type.Object({
 	limit: Type.Optional(Type.Number({ description: "Maximum number of lines to return from offset" })),
 });
 
+/** Parse a count that may arrive as a number or a numeric string; undefined when absent or not finite. */
+function parseOptionalCount(value: unknown): number | undefined {
+	const parsed = typeof value === "string" && /^\d+$/.test(value.trim()) ? Number.parseInt(value.trim(), 10) : value;
+	return typeof parsed === "number" && Number.isFinite(parsed) ? Math.max(0, Math.floor(parsed)) : undefined;
+}
+
 export type AnchoredReadInput = Static<typeof readSchema>;
 
 /** Register the anchored read tool, which replaces the built-in read tool. */
@@ -38,10 +44,10 @@ export function createAnchoredReadTool(
 
 			const mimeType = await detectSupportedImageMimeTypeFromFile(absolutePath);
 			if (mimeType) {
-				const offset = typeof params.offset === "number" ? params.offset : undefined;
+				const offset = parseOptionalCount(params.offset);
 				return createReadToolDefinition(cwd).execute(
 					_toolCallId,
-					{ path: params.path, offset, limit: params.limit },
+					{ path: params.path, offset, limit: parseOptionalCount(params.limit) },
 					signal,
 					_onUpdate,
 					ctx,
@@ -54,20 +60,24 @@ export function createAnchoredReadTool(
 
 			let start = 0;
 			if (typeof params.offset === "string") {
-				const owner = anchors.resolve(params.offset.trim());
-				if (!owner || owner.path !== absolutePath) {
-					throw new HashlineError("E_STALE_ANCHOR", `Anchor ${params.offset} is not live for ${pathLabel}. Read the file again.`);
+				const trimmed = params.offset.trim();
+				if (/^\d+$/.test(trimmed)) {
+					start = Math.max(0, Number.parseInt(trimmed, 10) - 1);
+				} else {
+					const owner = anchors.resolve(trimmed);
+					if (!owner || owner.path !== absolutePath) {
+						throw new HashlineError("E_STALE_ANCHOR", `Anchor ${params.offset} is not live for ${pathLabel}. Read the file again.`);
+					}
+					start = owner.line;
 				}
-				start = owner.line;
 			} else if (typeof params.offset === "number" && Number.isFinite(params.offset)) {
 				start = Math.max(0, Math.floor(params.offset) - 1);
 			}
 			if (start >= state.lines.length) {
 				throw new HashlineError("E_BAD_SHAPE", `Offset ${params.offset} is beyond the end of the file (${state.lines.length} lines).`);
 			}
-			const requested = typeof params.limit === "number" && Number.isFinite(params.limit)
-				? Math.max(0, Math.floor(params.limit))
-				: state.lines.length - start;
+			const limitValue = parseOptionalCount(params.limit);
+			const requested = limitValue ?? state.lines.length - start;
 			const end = Math.min(state.lines.length, start + requested);
 
 			const rows: string[] = [];
