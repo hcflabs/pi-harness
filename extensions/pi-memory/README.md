@@ -51,7 +51,7 @@ Conflict-free additions save immediately. Exact duplicate single adds and duplic
 
 Conflict prompts offer **Merge with existing entries**, **Discard the new entry, keep current**, **Replace current entry**, and **Something else.** The recommended choice comes first: merge for overlap, replace for contradiction, discard for SYSTEM conflicts. Candidate review never edits SYSTEM.md.
 
-An approved merge or replacement requires a single add conflicting with exactly one same-store entry. Review checks it against other sources again; saving requires unchanged sources. Discard writes nothing. Custom answers, cross-target or ambiguous conflicts, conflicting batches, cancellation, and non-interactive UI leave candidates unwritten. SYSTEM.md conflicts cannot be resolved here.
+An approved merge or replacement requires a single add conflicting with exactly one same-store entry. Review then checks the real replacement against unchanged sources; the write also requires unchanged sources. Overlap with the replaced entry is expected; any other conflict names its source and blocks the write. Discard writes nothing. Custom answers, cross-target or ambiguous conflicts, conflicting batches, cancellation, and non-interactive UI leave candidates unwritten. SYSTEM.md conflicts cannot be resolved here.
 
 ### `/remember` and queued work
 

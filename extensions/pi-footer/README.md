@@ -55,7 +55,7 @@ Start a Pi TUI session to see the footer. Run `/open` to open the current direct
 
 Token and cost totals include reported tool usage, prompt cache warms, and completed `pi-subagent` background workflows. Response throughput measures output tokens per second from first to last streamed content. It excludes request latency, time to first token, and later provider work, including Claude bridge shutdown. Non-streamed or instantaneous responses show `—`. Other unavailable values show `—` without a percent sign.
 
-Virtual models show the latest successful physical model and thinking level after an arrow: `auto • high → gpt-5.6-luna • medium`.
+Model names are provider-qualified, for example `openai/gpt-5.6-luna`. Virtual models show the latest successful physical model and thinking level after an arrow: `pi/auto • high → openai/gpt-5.6-luna • medium`. A legacy response without a provider keeps the bare model name.
 
 Thinking colors are dim grey for `off` and the model name, then green `minimal`, yellow-green `low`, lime `medium`, yellow `high`, orange `xhigh`, and red `max`. Active levels use ANSI-256 colors. `ultra` uses a rainbow only when the runtime supports it; unsupported levels do not appear.
 
