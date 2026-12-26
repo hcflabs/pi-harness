@@ -29,6 +29,13 @@ unavailable, unless an explicit safe non-UI policy authorizes it. Do not use
 - Keep rendering synchronous and free of I/O. Bound width with Pi TUI helpers
   and theme tokens; invalidate caches and request rendering after state changes.
   Cache output by width and content (installed `docs/tui.md`: Keep rendering responsive).
+  Pi 1.11 refreshes cached theme colors in hidden editors and dialogs and after
+  a failed theme preview; read theme colors during render or invalidate caches
+  on theme changes.
+- Pi 1.11 opens Markdown links to existing relative or absolute file paths as
+  clickable `file://` links, drops line suffixes, and renders unopenable links
+  as plain text. The `markdown.showLinkUrls` setting prints link targets.
+  Components using `Markdown` inherit this behavior.
 - `render()` returns `readonly string[]`. `Container` returns the same cached
   array while its children do not change. Copy lines before you change them,
   also `super.render()` output.

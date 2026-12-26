@@ -1,3 +1,4 @@
+import { pairLines } from "./align.ts";
 import { ANCHOR_SPACE, mintedAnchor } from "./anchors.ts";
 import type { LineEnding } from "./lines.ts";
 
@@ -84,7 +85,7 @@ export class AnchorStore {
 			return { state: previous, changed: false };
 		}
 		const lines = [...decoded.lines];
-		const anchors = previous ? this.#carryAnchors(previous, lines) : lines.map(() => this.mint());
+		const anchors = previous ? this.#alignedAnchors(previous, lines) : lines.map(() => this.mint());
 		const state: FileState = {
 			content: decoded.text,
 			lines,
@@ -130,21 +131,13 @@ export class AnchorStore {
 		for (const anchor of anchors) served.add(anchor);
 	}
 
-	/** Keep anchors of unchanged leading and trailing lines, and mint anchors for the middle. */
-	#carryAnchors(previous: FileState, lines: readonly string[]): string[] {
-		let prefix = 0;
-		while (prefix < previous.lines.length && prefix < lines.length && previous.lines[prefix] === lines[prefix]) prefix++;
-		let suffix = 0;
-		while (
-			suffix < previous.lines.length - prefix &&
-			suffix < lines.length - prefix &&
-			previous.lines[previous.lines.length - 1 - suffix] === lines[lines.length - 1 - suffix]
-		) suffix++;
-		return [
-			...previous.anchors.slice(0, prefix),
-			...Array.from({ length: lines.length - prefix - suffix }, () => this.mint()),
-			...previous.anchors.slice(previous.anchors.length - suffix),
-		];
+	/** Keep anchors of unchanged line identities and mint anchors for new or changed lines. */
+	#alignedAnchors(previous: FileState, lines: readonly string[]): string[] {
+		const pairs = pairLines(previous.lines, lines);
+		return lines.map((_line, index) => {
+			const previousIndex = pairs[index];
+			return previousIndex === undefined ? this.mint() : previous.anchors[previousIndex]!;
+		});
 	}
 
 	/** Anchors of lines in a range of one file. */

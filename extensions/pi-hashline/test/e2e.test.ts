@@ -32,6 +32,9 @@ test("real Pi serves anchored rows and applies an anchored replace", { timeout: 
 			assert.ok(anchor, "the read result contains the anchor for the first line");
 			send({ role: "assistant", tool_calls: [{ index: 0, id: "replace-1", type: "function", function: { name: "replace", arguments: JSON.stringify({ remove_from: anchor, remove_to: anchor, text: "ONE" }) } }] }, null);
 			send({}, "tool_calls");
+		} else if (turn === 3) {
+			send({ role: "assistant", tool_calls: [{ index: 0, id: "edit-1", type: "function", function: { name: "edit", arguments: JSON.stringify({ path: "a.ts" }) } }] }, null);
+			send({}, "tool_calls");
 		} else {
 			send({ role: "assistant", content: "Done." }, null);
 			send({}, "stop");
@@ -70,17 +73,19 @@ test("real Pi serves anchored rows and applies an anchored replace", { timeout: 
 		};
 		child.stdin!.write(`${JSON.stringify({ type: "prompt", message: "Rename one to ONE." })}\n`);
 		await readUntil((event) => event.type === "agent_settled");
-		assert.equal(requests.length, 3, "read, replace, then the final reply");
+		assert.equal(requests.length, 4, "read, replace, the disabled edit call, then the final reply");
+		assert.match(requests[3]!, /replace or insert/);
 		assert.equal(await readFile(join(root, "a.ts"), "utf8"), "ONE\ntwo\n");
 		child.stdin!.write(`${JSON.stringify({ id: "entries", type: "get_entries" })}\n`);
 		const response = await readUntil((event) => event.type === "response" && event.id === "entries");
 		const entries = (response.data as { entries: Array<Record<string, unknown>> }).entries;
 		const toolResults = entries.filter((entry) => entry.type === "message" && (entry.message as { role?: string }).role === "toolResult");
-		assert.equal(toolResults.length, 2);
+		assert.equal(toolResults.length, 3);
 		const readResult = JSON.stringify(toolResults[0]);
 		const replaceResult = JSON.stringify(toolResults[1]);
 		assert.match(readResult, /[a-z]{5}│one/);
 		assert.match(replaceResult, /Replaced lines 1-1 with 1 lines in a\.ts\./);
+		assert.match(JSON.stringify(toolResults[2]), /replace or insert/);
 	} finally {
 		child?.kill();
 		await new Promise<void>((resolveClose) => server.close(() => resolveClose()));

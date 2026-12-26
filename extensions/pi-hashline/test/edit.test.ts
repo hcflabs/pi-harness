@@ -152,3 +152,29 @@ test("undo without a record reports E_UNDO_NONE", async (t) => {
 		(error: unknown) => error instanceof HashlineError && error.code === "E_UNDO_NONE",
 	);
 });
+
+test("replace accepts a Unicode-space path that owns the anchors", async (t) => {
+	const directory = await workspace(t);
+	await fixture(directory, "会議　メモ.md", "one\ntwo\n");
+	const store = new AnchorStore();
+	const read = createAnchoredReadTool(store);
+	const replace = createReplaceTool(store, config);
+	const anchors = rowAnchors(textOf(await runTool(read, { path: "会議　メモ.md" }, directory)));
+	await runTool(replace, { remove_from: anchors[0], remove_to: anchors[0], text: "ONE", path: "会議　メモ.md" }, directory);
+	assert.equal(await readFile(join(directory, "会議　メモ.md"), "utf8"), "ONE\ntwo\n");
+});
+
+test("replace rebases over separated external changes without a retry", async (t) => {
+	const { directory, file, replace, anchors } = await setup(t, "one\ntwo\nthree\nfour\nfive\n");
+	await writeFile(file, "ONE\ntwo\nTHREE\nfour\nfive\n", "utf8");
+	const result = await runTool(replace, { remove_from: anchors[3], remove_to: anchors[3], text: "FOUR" }, directory);
+	assert.equal(await readFile(file, "utf8"), "ONE\ntwo\nTHREE\nFOUR\nfive\n");
+	assert.match(textOf(result), /\[H_FILE_CHANGED\]/);
+});
+
+test("replace tolerates a formatter indentation change", async (t) => {
+	const { directory, file, replace, anchors } = await setup(t, "one\n  two\nthree\n");
+	await writeFile(file, "one\n    two\nthree\n", "utf8");
+	await runTool(replace, { remove_from: anchors[1], remove_to: anchors[1], text: "  TWO" }, directory);
+	assert.equal(await readFile(file, "utf8"), "one\n  TWO\nthree\n");
+});

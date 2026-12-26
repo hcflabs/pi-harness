@@ -6,14 +6,16 @@ import { renderEditDiff, type DiffLine, type DiffRows } from "./diff.ts";
 import { HashlineError } from "./errors.ts";
 import { readTextFile } from "./file.ts";
 import { encodeText, joinLines } from "./lines.ts";
-import { displayPath, resolveToolPath } from "./paths.ts";
+import { displayPath, resolveExistingToolPath } from "./paths.ts";
 import { anchoredRow } from "./rows.ts";
 import type { AnchorStore, FileState } from "./store.ts";
 import { parsePayload, requireAnchor } from "./text.ts";
+import { literalEscapeHints, unicodeHints } from "./unicode.ts";
 
 export interface EditDetails {
 	path: string;
-	verb: "replaced" | "inserted" | "undone";
+	verb: "replaced" | "inserted" | "undone" | "copied" | "moved";
+	sourcePath?: string;
 	firstChangedLine: number;
 	anchors: string[];
 	anchorsOmitted: boolean;
@@ -91,6 +93,7 @@ export function createReplaceTool(anchors: AnchorStore, getConfig: () => Hashlin
 			"Use replace only with anchors from read, an earlier replace or insert diff, or a stale-anchor error. Never use line numbers.",
 		],
 		parameters: replaceSchema,
+		executionMode: "sequential",
 		prepareArguments(args) {
 			const input = (args ?? {}) as { text?: unknown };
 			return (Array.isArray(input.text) && input.text.every((item) => typeof item === "string")
@@ -111,8 +114,11 @@ export function createReplaceTool(anchors: AnchorStore, getConfig: () => Hashlin
 				throw new HashlineError("E_BAD_SHAPE", "remove_from and remove_to must belong to one file.");
 			}
 			const absolutePath = fromOwner.path;
-			if (params.path !== undefined && resolveToolPath(params.path, cwd) !== absolutePath) {
-				throw new HashlineError("E_PATH_MISMATCH", `path ${params.path} does not own anchor ${from}; the anchor belongs to ${displayPath(absolutePath, cwd)}.`);
+			if (params.path !== undefined) {
+				const provided = await resolveExistingToolPath(params.path, cwd, signal);
+				if (provided !== absolutePath) {
+					throw new HashlineError("E_PATH_MISMATCH", `path ${params.path} does not own anchor ${from}; the anchor belongs to ${displayPath(absolutePath, cwd)}.`);
+				}
 			}
 			const pathLabel = displayPath(absolutePath, cwd);
 			const config = getConfig();
@@ -160,6 +166,8 @@ export function createReplaceTool(anchors: AnchorStore, getConfig: () => Hashlin
 					};
 				}
 
+				hints.push(...unicodeHints(record.lines.slice(fromLine, toLine + 1), payload.lines, insertedAnchors));
+				hints.push(...literalEscapeHints(payload.lines, insertedAnchors));
 				const nextState: FileState = {
 					content,
 					lines,
@@ -217,6 +225,7 @@ export function createInsertTool(anchors: AnchorStore, getConfig: () => Hashline
 			"Use insert only with live anchors; never use line numbers.",
 		],
 		parameters: insertSchema,
+		executionMode: "sequential",
 		prepareArguments(args) {
 			const input = (args ?? {}) as { text?: unknown };
 			return (Array.isArray(input.text) && input.text.every((item) => typeof item === "string")
@@ -230,8 +239,11 @@ export function createInsertTool(anchors: AnchorStore, getConfig: () => Hashline
 			const owner = anchors.resolve(anchor);
 			if (!owner) throw new HashlineError("E_STALE_ANCHOR", `Anchor ${anchor} is not live in this session. Read the file, then use anchors from that read.`);
 			const absolutePath = owner.path;
-			if (params.path !== undefined && resolveToolPath(params.path, cwd) !== absolutePath) {
-				throw new HashlineError("E_PATH_MISMATCH", `path ${params.path} does not own anchor ${anchor}; the anchor belongs to ${displayPath(absolutePath, cwd)}.`);
+			if (params.path !== undefined) {
+				const provided = await resolveExistingToolPath(params.path, cwd, signal);
+				if (provided !== absolutePath) {
+					throw new HashlineError("E_PATH_MISMATCH", `path ${params.path} does not own anchor ${anchor}; the anchor belongs to ${displayPath(absolutePath, cwd)}.`);
+				}
 			}
 			const pathLabel = displayPath(absolutePath, cwd);
 			const config = getConfig();
@@ -286,6 +298,7 @@ export function createInsertTool(anchors: AnchorStore, getConfig: () => Hashline
 				const diff = renderEditDiff(`Inserted ${payload.lines.length} lines ${params.direction} line ${next.line + 1} in ${pathLabel}.`, rows, pathLabel);
 				anchors.serve(absolutePath, diff.anchors);
 				const hints = refreshed.changed ? ["[H_FILE_CHANGED] The file changed on disk since it was read; this edit used the current content."] : [];
+				hints.push(...literalEscapeHints(payload.lines, insertedAnchors));
 				return {
 					content: [{ type: "text" as const, text: withNotes(diff.text, payload.warnings, hints) }],
 					details: {
@@ -313,10 +326,11 @@ export function createUndoTool(anchors: AnchorStore, getConfig: () => HashlineCo
 			"Use undo_last_change to revert the most recent replace or insert on one file. Pass the file path. Use read or a new edit when the undo reports a stale file.",
 		],
 		parameters: undoSchema,
+		executionMode: "sequential",
 		async execute(_toolCallId, params, signal, _onUpdate, ctx) {
 			if (signal?.aborted) throw new Error("Operation aborted");
 			const cwd = ctx?.cwd ?? process.cwd();
-			const absolutePath = resolveToolPath(params.path, cwd);
+			const absolutePath = await resolveExistingToolPath(params.path, cwd, signal);
 			const pathLabel = displayPath(absolutePath, cwd);
 			const config = getConfig();
 

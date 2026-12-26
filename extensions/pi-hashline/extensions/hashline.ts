@@ -1,19 +1,22 @@
-import { createReadToolDefinition, type ExtensionAPI } from "@earendil-works/pi-coding-agent";
+import { createGrepToolDefinition, createReadToolDefinition, type ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { formatConfigIssues, registerConfigReporting } from "@hcflabs/pi-config-store";
 import { createHashlineConfigStore, DEFAULT_CONFIG, type HashlineConfig } from "../src/config.ts";
+import { createTransferTool } from "../src/copy-move.ts";
 import { createInsertTool, createReplaceTool, createUndoTool } from "../src/edit.ts";
 import { readTextFile } from "../src/file.ts";
+import { createAnchoredGrepTool } from "../src/grep.ts";
+import { createOutlineTool } from "../src/outline.ts";
 import { displayPath, resolveToolPath } from "../src/paths.ts";
 import { anchoredFileRows, createAnchoredReadTool } from "../src/read.ts";
 import { buildRowBlock } from "../src/rows.ts";
 import { AnchorStore } from "../src/store.ts";
 
-const ANCHORED_TOOL_NAMES = ["replace", "insert", "undo_last_change"];
+const ANCHORED_TOOL_NAMES = ["replace", "insert", "undo_last_change", "copy", "move", "outline"];
 
 function statusText(config: HashlineConfig, configPath: string): string {
 	return config.enabled
-		? `pi-hashline enabled. Anchored read with replace, insert, and undo_last_change; built-in edit is off. Diff context: ${config.diffContextLines}. Config: ${configPath}`
-		: `pi-hashline disabled. Built-in read and edit are active. Config: ${configPath}`;
+		? `pi-hashline enabled. Anchored read, grep, and outline with replace, insert, copy, move, and undo_last_change; built-in edit is off. Diff context: ${config.diffContextLines}. Config: ${configPath}`
+		: `pi-hashline disabled. Built-in read, grep, and edit are active. Config: ${configPath}`;
 }
 
 export default function hashlineExtension(pi: ExtensionAPI): void {
@@ -23,12 +26,18 @@ export default function hashlineExtension(pi: ExtensionAPI): void {
 	let config: HashlineConfig = { ...DEFAULT_CONFIG };
 	let active = false;
 	let removedEdit = false;
+	let grepAdded = false;
 
 	const readTool = createAnchoredReadTool(anchors);
+	const grepTool = createAnchoredGrepTool(anchors);
+	const outlineTool = createOutlineTool(anchors);
 	const replaceTool = createReplaceTool(anchors, () => config);
 	const insertTool = createInsertTool(anchors, () => config);
+	const copyTool = createTransferTool("copy", anchors, () => config);
+	const moveTool = createTransferTool("move", anchors, () => config);
 	const undoTool = createUndoTool(anchors, () => config);
 	const builtinRead = createReadToolDefinition(process.cwd());
+	const builtinGrep = createGrepToolDefinition(process.cwd());
 
 	function disableBuiltinEdit(): void {
 		const current = pi.getActiveTools();
@@ -39,20 +48,27 @@ export default function hashlineExtension(pi: ExtensionAPI): void {
 
 	function enable(): void {
 		active = true;
+		grepAdded = !pi.getActiveTools().includes("grep");
 		pi.registerTool(readTool);
+		pi.registerTool(grepTool);
+		pi.registerTool(outlineTool);
 		pi.registerTool(replaceTool);
 		pi.registerTool(insertTool);
+		pi.registerTool(copyTool);
+		pi.registerTool(moveTool);
 		pi.registerTool(undoTool);
 		disableBuiltinEdit();
 		const current = pi.getActiveTools();
-		pi.setActiveTools([...new Set([...current, ...ANCHORED_TOOL_NAMES, "read"])]);
+		pi.setActiveTools([...new Set([...current, ...ANCHORED_TOOL_NAMES, "read", "grep"])]);
 	}
 
 	function disable(): void {
 		active = false;
 		pi.registerTool(builtinRead);
-		const current = pi.getActiveTools().filter((name) => !ANCHORED_TOOL_NAMES.includes(name));
+		pi.registerTool(builtinGrep);
+		const current = pi.getActiveTools().filter((name: string) => !ANCHORED_TOOL_NAMES.includes(name) && !(name === "grep" && grepAdded));
 		pi.setActiveTools(removedEdit ? [...new Set([...current, "edit"])] : current);
+		grepAdded = false;
 	}
 
 	function apply(next: HashlineConfig): void {

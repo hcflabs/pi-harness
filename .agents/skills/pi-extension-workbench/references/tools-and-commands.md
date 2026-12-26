@@ -12,6 +12,7 @@ Example paths below are relative to `examples/extensions/`.
 | Small model-callable operation | `registerTool`, narrow TypeBox schema (`Type` from `typebox`) | `hello.ts` |
 | Data consumed by scripts | `outputSchema` + `structuredContent` | Installed `Tools` section |
 | Orchestrate existing tools | `ctx.executeTool()`; list with `ctx.tools`; declare `reachesTools` | Installed `Tools` and `Tool exposure` sections |
+| Explain a direct call of a tool the turn lacks | `ToolDefinition.directCallError(name, loadout)`; hide declarations with `prepareLoadout(loadout)` | Installed `Tools` and `Tool exposure` sections |
 | Reduce declarations or discover tools | `exposure`, `namespace` | Installed `Tool exposure` section |
 | Deliberate active-set changes | `getActiveTools` / `setActiveTools` | `dynamic-tools.ts`, `tools.ts` |
 | Bound large results | Pi truncation helpers | `truncated-tool.ts` |
@@ -37,6 +38,7 @@ Example paths below are relative to `examples/extensions/`.
   and `/session` count each `usage` entry; do not also put that usage on a tool
   result. The entry moves the session leaf: skip trailing `usage` entries when
   you compare leaves. After session replacement the call throws.
+- Pi 1.11 adds `directCallError(name, loadout)` and `prepareLoadout(loadout)`. While active, a tool can return the error text of the model's direct call of a tool the turn lacks instead of `Tool <name> not found`; the first active tool with an answer wins, and it must answer `undefined` for a tool in `loadout.declared`. `prepareLoadout()` changes descriptions and hides declarations while tools stay active and callable. Use these hooks for orchestrators and disabled-tool guidance instead of late registration.
 - Honor cancellation. Use `pi.exec(command, args, { signal })` rather than shell
   assembly. Check `code`, `killed`, and `truncated`. After a signal, `code` is
   128 plus the signal number. `maxBuffer` limits stdout and stderr together.
@@ -54,7 +56,16 @@ Example paths below are relative to `examples/extensions/`.
   returns a pi-schema type, so TypeBox `Static` cannot infer it. When you need
   `Static`, use `Type.Unsafe<T>({ type: "string", enum: [...] })`.
 - Pi ignores `GrepOperations.readFile`. To search a remote system, override the
+- Pi ignores `GrepOperations.readFile`. To search a remote system, override the
   grep tool's `execute()`. `ReadOperations.createReadStream` lets `read` stream.
+- File tools take a path as written. Since Pi 1.11 they keep a leading `@` and
+  Unicode spaces, and `read` names the file in image results. When a path names
+  no entry, `read`, `edit`, `ls`, `grep`, and `find` try macOS and Unicode-space
+  variants in order; `write` never varies it. Custom `operations` join that
+  lookup by rejecting a missing path from `access` (`read`, `edit`) or
+  `isDirectory` (`grep`) with `code: ENOENT`, and by answering `false` from
+  `exists` (`ls`, `find`). Do not strip `@` or normalize Unicode spaces in
+  custom tools.
 - Custom renderers must handle partial, absent, error, collapsed, and expanded
   results. `terminate: true` skips follow-up only when the whole batch agrees.
 
@@ -78,6 +89,11 @@ authorization. Since Pi 1.10, codemode's `reachesTools` returns `[]` because
 scripts wait for pending namespaces themselves; an extension that registered
 tools late from a `tool_call` handler on that signal must declare the namespace
 with `pi.registerPendingNamespace(namespace, ready)` instead.
+
+When codemode is active, a direct call of a tool only scripts reach fails with
+guidance to call `await tools.X(args)` in a script (Pi 1.11), and the codemode
+description states that scripts have no Node or browser APIs (`process`,
+`require`, `fs`, `fetch`, timers).
 
 Pi 1.3 restores active tools from the session transcript on resume. A `--tools`
 list with only `+name`/`-name` entries modifies that restored selection. Plain

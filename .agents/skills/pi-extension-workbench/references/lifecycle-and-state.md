@@ -26,6 +26,11 @@ Example paths below are relative to `examples/extensions/`.
 - Factories may be async and may run without a session. Register there, but start
   long-lived resources at `session_start` or on demand. Cleanup must be
   idempotent across cancellation, reload, replacement, and exit.
+- A session replacement retires the previous model runtime: Pi 1.11
+  `AgentSessionRuntime` calls `ModelRuntime.dispose()`, which stops catalog
+  refreshes and auth resolution and waits for in-flight credential writes. A
+  factory that shares a model runtime must return the same live one and never a
+  retired runtime; dispose a runtime you retire.
 - Module variables are caches. Persist branch-aware tool state in result
   `details`, non-model data with `appendEntry`, and model content with
   `sendMessage`. Rebuild from `getBranch()`, not all file entries; abandoned

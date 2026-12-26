@@ -2,7 +2,7 @@ import { createReadToolDefinition, detectSupportedImageMimeTypeFromFile, type Re
 import { Type, type Static } from "typebox";
 import { HashlineError } from "./errors.ts";
 import { readTextFile, statFile } from "./file.ts";
-import { displayPath, resolveToolPath } from "./paths.ts";
+import { displayPath, resolveExistingToolPath } from "./paths.ts";
 import { anchoredRow, buildRowBlock } from "./rows.ts";
 import type { AnchorStore } from "./store.ts";
 
@@ -36,10 +36,17 @@ export function createAnchoredReadTool(
 			"Use read again when replace or insert reports a stale anchor or a row that was never shown.",
 		],
 		parameters: readSchema,
+		executionMode: "sequential",
+		directCallError(toolName) {
+			if (toolName === "edit") {
+				return "The edit tool is off while pi-hashline is active. Call read, then replace or insert with the row anchors.";
+			}
+			return undefined;
+		},
 		async execute(_toolCallId, params, signal, _onUpdate, ctx) {
 			if (signal?.aborted) throw new Error("Operation aborted");
 			const cwd = ctx?.cwd ?? process.cwd();
-			const absolutePath = resolveToolPath(params.path, cwd);
+			const absolutePath = await resolveExistingToolPath(params.path, cwd, signal);
 			await statFile(absolutePath);
 
 			const mimeType = await detectSupportedImageMimeTypeFromFile(absolutePath);

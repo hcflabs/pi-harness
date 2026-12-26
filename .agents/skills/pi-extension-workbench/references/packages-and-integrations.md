@@ -25,6 +25,9 @@ check its lockfile, scripts, and documented support policy.
   hooks. Do not create release tarballs or publish unless requested.
 - Use `resources_discover` only for computed paths. Resolve siblings with
   `import.meta.url`, not cwd. See `examples/extensions/dynamic-resources/index.ts`.
+- Pi 1.11 keeps Unicode spaces in extension and resource paths, so
+  `my　extension.ts` loads, and removes the internal `normalizeUnicodeSpaces`
+  option. Pass paths as given and do not normalize their spaces.
 
 ## Prefer native integrations
 
@@ -34,6 +37,7 @@ check its lockfile, scripts, and documented support policy.
 | Register session MCP servers | `registerMcpServer` / `unregisterMcpServer` | `docs/extensions.md`: MCP servers; `docs/mcp.md` |
 | Route requests across models | `registerVirtualModel` | `docs/virtual-models.md` |
 | Proxy/auth/catalog or custom streaming | `registerProvider` | `docs/custom-provider.md` |
+| Decision or image models | `ctx.modelRegistry.findOfType()`, `getAvailableOfType()`, `getModelOfType()`, `classify()`, `generateImages()`; `models.json` `type` `classifier` or `image` and its overrides | `docs/models.md`: Use decision models, Use image models |
 | Observe/adjust provider HTTP traffic | Provider request/headers/response events | `examples/extensions/provider-payload.ts` |
 
 Do not build a custom MCP client or provider for ordinary server registration,
@@ -44,6 +48,18 @@ validates or copies `mcp.json` entries must keep unknown fields, such as
 to network I/O. Never log credentials, auth headers, or provider secrets.
 Extensions execute with user permissions: preserve project trust checks and
 validate external configuration, paths, and payloads at their boundary.
+
+- Since Pi 1.11, a custom provider lists the APIs it implements with
+  `chatApis`, `classifierApis`, and `imageApis`; Pi routes by that list as well
+  as by the provider's models. `models.json` entries declare decision and image
+  models with `type: "classifier"` or `type: "image"` and their own `api`, and
+  `classifierModelOverrides` / `imageModelOverrides` adjust built-in ones. An
+  entry on a built-in API of another model type is rejected. `getAvailable()`
+  returns chat models; use the `*OfType` lookups for the other types.
+- Pi 1.11 adds `ModelRuntime.dispose()`. It stops catalog refreshes and auth
+  resolution and resolves after in-flight credential writes. A session
+  replacement disposes a replaced model runtime; a model-runtime factory must
+  return a new runtime or the same one every time, never a retired one.
 
 ## Isolated smoke load
 
