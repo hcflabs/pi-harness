@@ -25,6 +25,8 @@ pi install npm:@hcflabs/pi-task-models
 
 Run `/task-models`, select `fast`, then choose a primary model and thinking level. Choose a different fallback model and thinking level, or `None`. Reopen `/task-models`: `fast` shows the saved route instead of `not configured`.
 
+In the terminal, type part of a provider, model ID, or display name to filter the list. This works for both primary and fallback models. Use the arrow keys to move. Press Enter to select a model or Esc to cancel. Clear the search to return to the configured model if it is available.
+
 | Surface | Type | Purpose |
 | --- | --- | --- |
 | `/task-models` | command | For people: configure profiles and assign them to active tasks. |

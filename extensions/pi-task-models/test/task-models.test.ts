@@ -5,7 +5,7 @@ import { join } from "node:path";
 import test from "node:test";
 import { lock } from "proper-lockfile";
 import { initTheme } from "@earendil-works/pi-coding-agent";
-import { visibleWidth } from "@earendil-works/pi-tui";
+import { getKeybindings, visibleWidth } from "@earendil-works/pi-tui";
 import {
 	appendTaskUsage,
 	availableTaskModels,
@@ -749,20 +749,79 @@ test("task model TUI delegates selection and cancellation to Pi's native list", 
 	const dir = tempDir();
 	try {
 		const { handler } = controlPlane(eventBus(), dir);
-		let key = "\x1b";
+		initTheme("dark");
+		const keys = ["\x1b", "\r", "\x1b"];
 		const ctx = { mode: "tui", ui: {
 			custom: async (factory: any) => {
 				let result: unknown;
-				factory({ requestRender() {} }, { fg: (_color: string, text: string) => text }, {}, (value: unknown) => { result = value; }).handleInput(key);
+				factory({ requestRender() {} }, { fg: (_color: string, text: string) => text }, getKeybindings(), (value: unknown) => { result = value; }).handleInput(keys.shift());
 				return result;
 			},
-			select: async (title: string) => { assert.equal(title, "Profile fast primary"); return undefined; },
+			select: async () => assert.fail("cancelling the model picker must not ask for thinking"),
 			notify: () => assert.fail("unexpected notification"),
 		}, scopedModels: [], modelRegistry: { getAvailable: () => [{ provider: "test", id: "model", input: ["text"] }] } };
 		await handler("", ctx);
-		key = "\r";
 		await handler("", ctx);
+		assert.deepEqual(keys, []);
 		assert.throws(() => readFileSync(configFile(dir)), { code: "ENOENT" });
+	} finally {
+		rmSync(dir, { recursive: true, force: true });
+	}
+});
+
+test("searches primary and fallback models without changing route identity", async () => {
+	initTheme("dark");
+	const dir = tempDir();
+	try {
+		const file = configFile(dir);
+		mkdirSync(join(dir, "config", "pi-task-models"), { recursive: true });
+		const route = (model: string) => ({ model, thinkingLevel: "off" });
+		const fast = { primary: route("openai-codex/b"), fallback: route("test/a") };
+		writeFileSync(file, JSON.stringify({ profiles: { fast } }));
+		const { handler } = controlPlane(eventBus(), dir);
+		const models = [
+			{ provider: "test", id: "a", name: "Tiny", input: ["text"] },
+			{ provider: "openai-codex-2", id: "b", name: "Bright Star", input: ["text"] },
+			{ provider: "other", id: "quick", name: "Rapid", input: ["text"] },
+		];
+		let step = 0;
+		const ctx = { mode: "tui", scopedModels: [], modelRegistry: { getAvailable: () => models }, ui: {
+			custom: async (factory: any) => {
+				let result: unknown;
+				let closed = false;
+				const picker = factory({ requestRender() {} }, { fg: (_color: string, text: string) => text }, getKeybindings(),
+					(value: unknown) => { result = value; closed = true; });
+				const type = (query: string) => { for (const char of query) picker.handleInput(char); };
+				const view = () => picker.render(60).join("\n");
+				if (step === 1) {
+					assert.match(view(), /→ openai-codex-2\/b/);
+					type("zzz");
+					picker.handleInput("\r");
+					assert.equal(closed, false);
+					assert.match(view(), /No matching models/);
+					type("\x7f\x7f\x7f");
+					assert.match(view(), /→ openai-codex-2\/b/);
+					type("brst");
+					assert.doesNotMatch(view(), /test\/a|other\/quick/);
+				} else if (step === 2) {
+					assert.match(view(), /→ test\/a/);
+					assert.match(view(), /None/);
+					assert.doesNotMatch(view(), /openai-codex/);
+					type("other qui");
+					assert.match(view(), /other\/quick/);
+					assert.ok(picker.render(22).every((line: string) => visibleWidth(line) <= 22));
+				}
+				step++;
+				picker.handleInput("\r");
+				assert.ok(closed);
+				return result;
+			},
+			select: async (title: string) => { assert.match(title, /thinking$/); return "off"; },
+			notify() {},
+		} };
+		await handler("", ctx);
+		assert.equal(step, 3);
+		assert.deepEqual(loadTaskModelsConfig(dir).value.profiles.fast, { ...fast, fallback: route("other/quick") });
 	} finally {
 		rmSync(dir, { recursive: true, force: true });
 	}

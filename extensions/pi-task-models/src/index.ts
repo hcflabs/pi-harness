@@ -1,6 +1,6 @@
 import { fileURLToPath } from "node:url";
 import { isDeepStrictEqual } from "node:util";
-import { Container, Key, matchesKey, SelectList, Text, truncateToWidth } from "@earendil-works/pi-tui";
+import { Container, fuzzyFilter, Input, Key, matchesKey, SelectList, Text, truncateToWidth } from "@earendil-works/pi-tui";
 import { getSupportedThinkingLevels, type AssistantMessage } from "@earendil-works/pi-ai";
 import {
 	getAgentDir,
@@ -691,6 +691,60 @@ async function saveTaskModelPreset(
 	ctx.ui.notify(`Saved task model preset: ${name}.`, "info");
 }
 
+async function selectTaskModel(
+	ctx: ExtensionContext,
+	title: string,
+	models: AvailableModel[],
+	options: { selected?: string; allowNone?: boolean } = {},
+): Promise<string | undefined> {
+	const items = models.map((model) => ({
+		value: modelReference(model),
+		label: modelReference(model),
+		description: model.name,
+	}));
+	if (options.allowNone) items.unshift({ value: "None", label: "None", description: "" });
+	if (ctx.mode !== "tui") return ctx.ui.select(title, items.map((item) => item.value));
+
+	return ctx.ui.custom<string | undefined>((tui, theme, keys, done) => {
+		const input = new Input({ prompt: "Search: " });
+		const heading = new Text(theme.fg("accent", title), 1, 1);
+		const initial = models.find((model) => canonicalModelReference(model) === options.selected);
+		function filteredList() {
+			const query = input.getValue().trim();
+			const matches = query ? fuzzyFilter(items, query, (item) => `${item.label} ${item.description ?? ""}`) : items;
+			if (!matches.length) return undefined;
+			const list = new SelectList(matches, 10, getSelectListTheme());
+			if (!query && initial) list.setSelectedIndex(matches.findIndex((item) => item.value === modelReference(initial)));
+			list.onSelect = (item) => done(item.value);
+			list.onCancel = () => done(undefined);
+			return list;
+		}
+		let list = filteredList();
+		return {
+			get focused() { return input.focused; },
+			set focused(value: boolean) { input.focused = value; },
+			invalidate() { heading.invalidate(); input.invalidate(); list?.invalidate(); },
+			render(width: number) {
+				const rows = list?.render(width) ?? [theme.fg("dim", truncateToWidth("  No matching models", width))];
+				return [...heading.render(width), ...input.render(width), "", ...rows];
+			},
+			handleInput(data: string) {
+				if (keys.matches(data, "tui.select.cancel")) return done(undefined);
+				if (keys.matches(data, "tui.select.up") || keys.matches(data, "tui.select.down") ||
+					keys.matches(data, "tui.select.pageUp") || keys.matches(data, "tui.select.pageDown") ||
+					keys.matches(data, "tui.select.confirm")) {
+					list?.handleInput(data);
+				} else {
+					const before = input.getValue();
+					input.handleInput(data);
+					if (input.getValue() !== before) list = filteredList();
+				}
+				tui.requestRender();
+			},
+		};
+	}, { blocked: { kind: "question", message: title } });
+}
+
 async function selectTaskModels(ctx: ExtensionContext, options: string[]): Promise<string | undefined> {
 	if (ctx.mode !== "tui") return ctx.ui.select("Task models", options);
 	return ctx.ui.custom<string | undefined>((tui, theme, _keybindings, done) => {
@@ -823,17 +877,18 @@ export function createTaskModelsExtension(
 				ctx.ui.notify("No text models are available.", "error");
 				return;
 			}
-			const primaryModel = await ctx.ui.select(`Profile ${profile} primary`, models.map((model) => modelReference(model)));
+			const configured = config.profiles[profile];
+			const primaryModel = await selectTaskModel(ctx, `Profile ${profile} primary`, models, { selected: configured?.primary.model });
 			if (!primaryModel) return;
 			const primary = await selectThinkingLevel(ctx, `Profile ${profile} primary`, models, primaryModel);
 			if (!primary) return;
 			let route: TaskModelProfile = { primary };
 			if (profile !== "fav") {
 				const fallbackModels = models.filter((model) => canonicalModelReference(model) !== primary.model);
-				const fallbackModel = await ctx.ui.select(`Profile ${profile} fallback`, [
-					"None",
-					...fallbackModels.map((model) => modelReference(model)),
-				]);
+				const fallbackModel = await selectTaskModel(ctx, `Profile ${profile} fallback`, fallbackModels, {
+					allowNone: true,
+					selected: configured?.fallback?.model,
+				});
 				if (!fallbackModel) return;
 				if (fallbackModel !== "None") {
 					const fallback = await selectThinkingLevel(ctx, `Profile ${profile} fallback`, fallbackModels, fallbackModel);
